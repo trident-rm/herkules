@@ -25,13 +25,13 @@ The development server runs on `http://localhost:3000` and proxies auth, metadat
 - Every mutation the person doing it cannot undo goes through `src/confirm.tsx`. The browser's `confirm`, `prompt` and `alert` are not used; a lint-visible grep for them should stay empty.
 - The blur on a gated service card is a signpost, not a boundary. The gate is the target's own sign-in — `ops.herkules.dev` is Beszel's herkules-OIDC login, which any member passes.
 - Service hostnames are subdomains of whatever origin the browser is on (`src/services.ts`), so the bundle carries no hostname and a deploy to another domain needs no rebuild — the same rule `src/api.ts` follows.
-- The app downloads no fonts. Tokens and primitives come from `@herkules/ui` (see `docs/FRAME-ui.md`); `src/main.tsx` imports its theme; `src/layout.tsx` is the page furniture.
+- The app downloads no fonts. Tokens and primitives come from `@herkules/ui` (see `docs/FRAME-ui.md`); `src/main.tsx` imports its console look, the same one the AI portal uses, and applies the stored theme before the first render. `src/layout.tsx` is the page furniture.
 
 ## Code map
 
 - `src/main.tsx`: bootstrap — query client, router, providers
 - `src/routes.tsx`: the route table and the access guards
-- `src/shell.tsx`: header, nav, and the page column every signed-in screen sits in
+- `src/shell.tsx`: the sidebar frame (navigation, admin group, theme switch, account) every screen inside the `app` layout sits in; login and consent render outside it
 - `src/api.ts`: typed auth-service client
 - `src/oauth-query.ts`: Better Auth signed-query adapter for login and consent
 - `src/session.tsx`: the session query, `useSession`, safe `next` handling
@@ -39,7 +39,6 @@ The development server runs on `http://localhost:3000` and proxies auth, metadat
 - `src/services.ts`: the services the landing page lists, and the origin-relative host derivation
 - `src/confirm.tsx`: the one confirmation dialog, used by every destructive action
 - `src/pages/`: route-level UI, including the public `Home` and the admin-gated members, allowlist, and audit pages
-- `public/hero.webp`: the landing-page photograph. John Cobb, <https://unsplash.com/photos/6btEyS3AJrI>, Unsplash License; cropped to 1920x640, desaturated, WebP q74
 - `tests/flow.test.ts`: real auth-service integration through PGlite
 
 ## Identity connections

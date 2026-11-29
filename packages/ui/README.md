@@ -1,7 +1,8 @@
 # @herkules/ui
 
-The one cascade for herkules.dev (`services/web`) and bbs.herkules.dev
-(`apps/bbs/web`): theme, shared primitives, and `cn()`. Decision record:
+The one cascade for herkules.dev (`services/web`), bbs.herkules.dev
+(`apps/bbs/web`) and the AI portal (`services/ai/web`): theme, the console
+look, shared primitives, the theme switch, and `cn()`. Decision record:
 `docs/FRAME-ui.md`.
 
 ## Run and test
@@ -34,5 +35,13 @@ vp check
   element defaults both apps share in `@layer base`; and the typographic roles
   every screen repeats (`page`, `page-title`, `eyebrow`, `meta`, `lede`,
   `label`, `tag`) as named utilities.
+- `src/console.css` — the console look: imports `theme.css` and replaces its
+  token values (neutral greys, one blue accent, sans headings, 14px root),
+  plus the `ok` tokens. herkules.dev and the AI portal import it instead of
+  `theme.css`. bbs still uses `theme.css` alone; when it moves over, these
+  values replace `theme.css`'s and this file is deleted.
+- `src/theme-switch.tsx` — `ThemeSwitch` (system, light, dark) and
+  `applyTheme()`, which an app calls before its first render. System is the
+  absence of `data-theme` and of `localStorage["theme"]`.
 - `src/components/*.tsx` — shadcn output (Radix, `new-york`).
 - `src/lib/utils.ts` — `cn()`.

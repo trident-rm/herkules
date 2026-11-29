@@ -1,86 +1,153 @@
 /**
- * Header, nav and the page column every screen sits in — the public landing
- * page included, so everything below the brand is conditional on a session.
+ * The sidebar frame every screen sits in, the public landing page included,
+ * so everything below Home is conditional on a session. The same frame as the
+ * AI portal: navigation, an admin group, the theme switch and the account.
  */
 import { Avatar, AvatarFallback, AvatarImage } from "@herkules/ui/components/avatar";
 import { Button } from "@herkules/ui/components/button";
-import { Link, Outlet } from "@tanstack/react-router";
+import { cn } from "@herkules/ui/lib/utils";
+import { ThemeSwitch } from "@herkules/ui/theme-switch";
+import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import {
+  History,
+  House,
+  KeyRound,
+  ListChecks,
+  LogOut,
+  Menu,
+  Settings,
+  Users,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 
+import type { Session } from "./api.ts";
+import { Brand } from "./layout.tsx";
 import { useSession } from "./session.tsx";
 
-const NAV = "border-b-2 border-transparent py-0.5 text-ink-2 hover:text-ink hover:no-underline";
-const ACTIVE = { className: "border-b-2 border-accent py-0.5 text-ink hover:no-underline" };
+interface NavItem {
+  to: "/" | "/settings" | "/dev-token" | "/admin" | "/admin/allowlist" | "/admin/audit";
+  label: string;
+  icon: LucideIcon;
+}
+
+const HOME: NavItem = { to: "/", label: "Home", icon: House };
+const MEMBER: NavItem[] = [
+  { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/dev-token", label: "Dev token", icon: KeyRound },
+];
+const ADMIN: NavItem[] = [
+  { to: "/admin", label: "Members", icon: Users },
+  { to: "/admin/allowlist", label: "Allowlist", icon: ListChecks },
+  { to: "/admin/audit", label: "Audit", icon: History },
+];
 
 export function Shell() {
-  const { api, session, isAdmin, refresh } = useSession();
-  async function signOut() {
-    await api.signOut();
-    await refresh();
-    location.assign("/login");
-  }
+  const { session, isAdmin } = useSession();
+  const [open, setOpen] = useState(false);
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  useEffect(() => setOpen(false), [path]);
+
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="flex flex-wrap items-baseline gap-6 border-b border-line bg-surface px-6 py-3.5">
-        <Link
-          to="/"
-          className="font-display text-2xl tracking-[0.01em] text-ink hover:no-underline"
-        >
-          herkules
-        </Link>
-        <span className="font-mono text-xs text-muted-foreground">{location.origin}/auth</span>
-        <nav className="ml-auto flex flex-wrap items-baseline gap-4" aria-label="Main">
-          {session ? (
+    <div className="min-h-dvh md:grid md:grid-cols-[220px_minmax(0,1fr)]">
+      <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-surface px-3 md:hidden">
+        <Button variant="ghost" size="icon" aria-label="Menu" onClick={() => setOpen(!open)}>
+          {open ? <X /> : <Menu />}
+        </Button>
+        <Brand />
+      </header>
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 flex w-[220px] flex-col border-r border-line bg-surface transition-transform md:sticky md:top-0 md:h-dvh md:translate-x-0",
+          open ? "translate-x-0" : "-translate-x-full",
+        )}
+      >
+        <div className="hidden h-12 items-center px-4 md:flex">
+          <Brand />
+        </div>
+        <nav className="flex-1 overflow-y-auto px-2 py-2" aria-label="Main">
+          <NavGroup items={session ? [HOME, ...MEMBER] : [HOME]} />
+          {isAdmin && (
             <>
-              <Link to="/settings" className={NAV} activeProps={ACTIVE}>
-                Settings
-              </Link>
-              <Link to="/dev-token" className={NAV} activeProps={ACTIVE}>
-                Dev token
-              </Link>
-              {isAdmin ? (
-                <>
-                  <Link
-                    to="/admin"
-                    activeOptions={{ exact: true }}
-                    className={NAV}
-                    activeProps={ACTIVE}
-                  >
-                    Members
-                  </Link>
-                  <Link to="/admin/allowlist" className={NAV} activeProps={ACTIVE}>
-                    Allowlist
-                  </Link>
-                  <Link to="/admin/audit" className={NAV} activeProps={ACTIVE}>
-                    Audit
-                  </Link>
-                </>
-              ) : null}
-              <span className="inline-flex items-center gap-2 text-ink-2">
-                <Avatar size="sm">
-                  <AvatarImage src={session.user.image ?? undefined} alt="" />
-                  <AvatarFallback />
-                </Avatar>
-                <Button variant="outline" size="sm" onClick={signOut}>
-                  Sign out
-                </Button>
-              </span>
+              <p className="mt-5 mb-1 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                Admin
+              </p>
+              <NavGroup items={ADMIN} />
             </>
+          )}
+        </nav>
+        <div className="border-t border-line-2 p-2">
+          <ThemeSwitch className="mb-1 px-1" />
+          {session ? (
+            <Account session={session} />
           ) : (
             // `undefined` is the session query still in flight: render nothing rather
             // than flashing "Sign in" at somebody who turns out to be signed in.
             session === null && (
-              <Button size="sm" asChild>
-                <Link to="/login" className="hover:no-underline">
+              <Button size="sm" className="w-full" asChild>
+                <Link to="/login" search={{ next: path }}>
                   Sign in
                 </Link>
               </Button>
             )
           )}
-        </nav>
-      </header>
-      <main className="mx-auto w-[min(100%-3rem,var(--measure))] flex-1 pt-8 pb-16">
+        </div>
+      </aside>
+      {open && (
+        <div className="fixed inset-0 z-30 bg-black/30 md:hidden" onClick={() => setOpen(false)} />
+      )}
+      <main className="min-w-0 px-4 py-5 md:px-6">
         <Outlet />
       </main>
+    </div>
+  );
+}
+
+function NavGroup({ items }: { items: NavItem[] }) {
+  return (
+    <ul className="m-0 grid list-none gap-0.5 p-0">
+      {items.map(({ to, label, icon: Icon }) => (
+        <li key={to}>
+          <Link
+            to={to}
+            activeOptions={{ exact: to === "/" || to === "/admin", includeSearch: false }}
+            className="flex h-8 items-center gap-2.5 rounded-md px-2 text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+            activeProps={{ className: "bg-surface-2 font-medium !text-foreground" }}
+          >
+            <Icon className="size-4" />
+            {label}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Account({ session }: { session: Session }) {
+  const { api, refresh } = useSession();
+  async function signOut() {
+    await api.signOut();
+    await refresh();
+    location.assign("/login");
+  }
+  const { name, image } = session.user;
+  return (
+    <div className="flex items-center gap-2 rounded-md px-2 py-1.5">
+      <Avatar size="sm">
+        <AvatarImage src={image ?? undefined} alt="" />
+        <AvatarFallback>{name.slice(0, 1)}</AvatarFallback>
+      </Avatar>
+      <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
+      <button
+        type="button"
+        aria-label="Sign out"
+        title="Sign out"
+        onClick={signOut}
+        className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+      >
+        <LogOut className="size-3.5" />
+      </button>
     </div>
   );
 }
