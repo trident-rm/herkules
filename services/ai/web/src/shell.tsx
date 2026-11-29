@@ -1,5 +1,6 @@
 /** The signed-in frame: sidebar navigation, theme switch, account, and the sign-in screen. */
 import { Button } from "@herkules/ui/components/button";
+import { ThemeSwitch } from "@herkules/ui/theme-switch";
 import { cn } from "@herkules/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
@@ -9,12 +10,9 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  Monitor,
-  Moon,
   ScrollText,
   Server,
   SlidersHorizontal,
-  Sun,
   Terminal,
   X,
   type LucideIcon,
@@ -90,7 +88,7 @@ function Frame({ me }: { me: Me }) {
           )}
         </nav>
         <div className="border-t border-line-2 p-2">
-          <ThemeSwitch />
+          <ThemeSwitch className="mb-1 px-1" />
           <Account me={me} />
         </div>
       </aside>
@@ -132,61 +130,6 @@ function NavGroup({ items }: { items: NavItem[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-type Theme = "system" | "light" | "dark";
-const THEMES: { value: Theme; icon: LucideIcon; label: string }[] = [
-  { value: "system", icon: Monitor, label: "System theme" },
-  { value: "light", icon: Sun, label: "Light theme" },
-  { value: "dark", icon: Moon, label: "Dark theme" },
-];
-
-function storedTheme(): Theme {
-  try {
-    const t = localStorage.getItem("theme");
-    return t === "light" || t === "dark" ? t : "system";
-  } catch {
-    return "system";
-  }
-}
-
-/** Applies the saved theme; main.tsx calls it before the first render. */
-export function applyTheme(theme: Theme = storedTheme()) {
-  if (theme === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme;
-}
-
-function ThemeSwitch() {
-  const [theme, setTheme] = useState(storedTheme);
-  return (
-    <div className="mb-1 flex gap-0.5 px-1" role="radiogroup" aria-label="Theme">
-      {THEMES.map(({ value, icon: Icon, label }) => (
-        <button
-          key={value}
-          type="button"
-          role="radio"
-          aria-checked={theme === value}
-          aria-label={label}
-          title={label}
-          className={cn(
-            "grid size-7 place-items-center rounded-md text-muted-foreground hover:text-foreground",
-            theme === value && "bg-surface-2 text-foreground",
-          )}
-          onClick={() => {
-            setTheme(value);
-            applyTheme(value);
-            try {
-              localStorage.setItem("theme", value);
-            } catch {
-              // Private windows may refuse storage; the theme still applies for this visit.
-            }
-          }}
-        >
-          <Icon className="size-3.5" />
-        </button>
-      ))}
-    </div>
   );
 }
 

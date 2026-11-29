@@ -7,7 +7,7 @@ import { Button } from "@herkules/ui/components/button";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import { loginErrorMessage } from "../format.ts";
-import { Actions, CenteredCard, Eyebrow, Lede, PageTitle } from "../layout.tsx";
+import { Actions, CenteredCard, Lede, PageTitle } from "../layout.tsx";
 import { ErrorNotice, Notice } from "../notices.tsx";
 import { readOAuthPageQuery } from "../oauth-query.ts";
 import { HardRedirect, safeNext, useSession } from "../session.tsx";
@@ -42,7 +42,6 @@ export function LoginPage() {
   const clientName = client.data?.client_name ?? (clientId ? `client ${clientId}` : undefined);
   return (
     <CenteredCard>
-      <Eyebrow>herkules</Eyebrow>
       <PageTitle>{clientName ? "Sign in to continue" : "Sign in"}</PageTitle>
       <Lede>
         {clientName
@@ -62,9 +61,10 @@ export function LoginPage() {
         </Notice>
       ) : null}
       <ErrorNotice error={start.error ?? options.error} />
-      <Actions>
+      <Actions className="flex-col">
         {options.data?.feishu ? (
           <Button
+            className="w-full"
             onClick={() => start.mutate("feishu")}
             disabled={start.isPending || start.isSuccess}
           >
@@ -74,6 +74,7 @@ export function LoginPage() {
           </Button>
         ) : null}
         <Button
+          className="w-full"
           variant={options.data?.feishu ? "outline" : "default"}
           onClick={() => start.mutate("github")}
           disabled={!options.data || start.isPending || start.isSuccess}

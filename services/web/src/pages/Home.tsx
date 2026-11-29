@@ -1,30 +1,44 @@
 /**
  * `/` — the platform's front door, and the one screen that renders without a
- * session. A hero band that names the site and greets you, then the services
- * this origin hosts: the public ones, then the ones that want a sign-in.
+ * session. A greeting, then the services this origin hosts.
  */
 import { Button } from "@herkules/ui/components/button";
-import {
-  Card,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@herkules/ui/components/card";
 import { Link } from "@tanstack/react-router";
+import { Activity, ArrowUpRight, BookOpen, Bot, Gauge, Lock, type LucideIcon } from "lucide-react";
 
-import { SectionTitle } from "../layout.tsx";
+import { Lede, PageHeader } from "../layout.tsx";
 import { useSession } from "../session.tsx";
 import type { Service } from "../services.ts";
 import { SERVICES, serviceHref } from "../services.ts";
+
+const ICONS: Record<string, LucideIcon> = {
+  ai: Bot,
+  bbs: BookOpen,
+  status: Activity,
+  ops: Gauge,
+};
 
 export function HomePage() {
   const { session } = useSession();
   return (
     <>
-      <Hero name={session === undefined ? undefined : (session?.user.name ?? null)} />
-      <SectionTitle className="mt-10">Services</SectionTitle>
-      <div className="grid gap-4 sm:grid-cols-2">
+      {/* `undefined` is the session query in flight: hold the row's height, show no name yet. */}
+      <PageHeader
+        title={session === undefined ? " " : session ? `Hello, ${session.user.name}` : "Herkules"}
+      >
+        {session === null && (
+          <Button size="sm" asChild>
+            <Link to="/login" search={{ next: "/" }}>
+              Sign in
+            </Link>
+          </Button>
+        )}
+      </PageHeader>
+      {session === null && (
+        <Lede className="-mt-3">The team&rsquo;s identity layer and internal services.</Lede>
+      )}
+      <h2 className="mb-3 text-sm font-medium text-muted-foreground">Services</h2>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {SERVICES.map((service) => (
           <ServiceCard
             key={service.id}
@@ -37,55 +51,19 @@ export function HomePage() {
   );
 }
 
-/**
- * The photograph is dark in every theme, so the type over it is white in every
- * theme too — the one place in the app that does not read from the tokens.
- * `name`: a string when signed in, null when signed out, undefined while the
- * session query is still in flight.
- */
-function Hero({ name }: { name?: string | null }) {
-  return (
-    <section className="relative overflow-hidden rounded-lg border border-line">
-      <img
-        src="/hero.webp"
-        alt=""
-        width={1920}
-        height={640}
-        className="h-48 w-full object-cover sm:h-56"
-      />
-      <div className="absolute inset-0 bg-linear-to-r from-black/85 via-black/65 to-black/30" />
-      <div className="absolute inset-0 flex flex-col justify-center px-7 sm:px-9">
-        <p className="font-display text-3xl tracking-[0.01em] text-white sm:text-4xl">herkules</p>
-        <div className="mt-1 min-h-9 text-white/85">
-          {name === undefined ? null : name === null ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <span>The team&rsquo;s identity layer and internal services.</span>
-              <Button size="sm" variant="secondary" asChild>
-                <Link to="/login" search={{ next: "/" }} className="hover:no-underline">
-                  Sign in
-                </Link>
-              </Button>
-            </div>
-          ) : (
-            <span>Hello, {name}.</span>
-          )}
-        </div>
-        {/* Reminders and whatever else this band grows into belong here. */}
-      </div>
-    </section>
-  );
-}
+const CARD = "relative flex h-full flex-col rounded-lg border border-line bg-surface p-4";
 
 function ServiceCard({ service, locked }: { service: Service; locked: boolean }) {
   const href = serviceHref(service);
-  const host = new URL(href).host;
 
   if (!locked)
     return (
-      <a href={href} className="group block hover:no-underline">
-        <Card className="h-full gap-3 transition-colors group-hover:border-accent">
-          <Body title={service.title} blurb={service.blurb} host={host} />
-        </Card>
+      <a
+        href={href}
+        className={`group ${CARD} text-foreground transition-colors hover:border-primary/60`}
+      >
+        <Body service={service} host={new URL(href).host} />
+        <ArrowUpRight className="absolute top-4 right-4 size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
       </a>
     );
 
@@ -97,51 +75,34 @@ function ServiceCard({ service, locked }: { service: Service; locked: boolean })
    * the only link.
    */
   return (
-    <Card className="relative h-full gap-3 overflow-hidden">
-      <div aria-hidden className="pointer-events-none blur-[3px] select-none">
-        <Body title={service.title} blurb={service.blurb} host={host} />
+    <div className={`${CARD} overflow-hidden`}>
+      <div aria-hidden className="pointer-events-none flex flex-1 flex-col blur-[3px] select-none">
+        <Body service={service} host={new URL(href).host} />
       </div>
-      <div className="absolute inset-0 grid place-items-center bg-surface/55">
-        <Button variant="outline" size="sm" asChild>
-          <Link to="/login" search={{ next: "/" }} className="hover:no-underline">
-            <LockIcon />
+      <div className="absolute inset-0 grid place-items-center bg-surface/60">
+        <Button variant="outline" size="sm" className="text-foreground" asChild>
+          <Link to="/login" search={{ next: "/" }}>
+            <Lock />
             Sign in to open {service.title}
           </Link>
         </Button>
       </div>
-    </Card>
+    </div>
   );
 }
 
-function Body({ title, blurb, host }: { title: string; blurb: string; host: string }) {
+function Body({ service, host }: { service: Service; host: string }) {
+  const Icon = ICONS[service.id] ?? ArrowUpRight;
   return (
     <>
-      <CardHeader>
-        <CardTitle className="font-display text-lg font-medium">{title}</CardTitle>
-        <CardDescription>{blurb}</CardDescription>
-      </CardHeader>
-      <CardFooter>
-        <span className="font-mono text-xs text-muted-foreground">{host}</span>
-      </CardFooter>
+      <div className="mb-3 flex items-center gap-2.5">
+        <span className="grid size-8 place-items-center rounded-md bg-accent-soft text-primary">
+          <Icon className="size-4" />
+        </span>
+        <span className="font-medium">{service.title}</span>
+      </div>
+      <p className="flex-1 text-sm text-muted-foreground">{service.blurb}</p>
+      <p className="mt-3 font-mono text-xs text-muted-foreground">{host}</p>
     </>
-  );
-}
-
-/** Inline rather than lucide: `services/web` does not depend on an icon package for one glyph. */
-function LockIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="size-3.5"
-      aria-hidden
-    >
-      <rect x="3" y="11" width="18" height="11" rx="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
   );
 }

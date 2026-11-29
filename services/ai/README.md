@@ -150,7 +150,7 @@ The SPA in `web/` is a React app on TanStack Router and Query. Pages: Overview (
 
 - The log table is virtualized and loads 100 rows per page as it scrolls. Live mode polls `after=<newest id>` every 3 seconds and prepends new rows.
 - The detail panel shows stored bodies as a JSON tree, as raw text, or, for a response, as the assistant's assembled text and reasoning (OpenAI chat, Anthropic messages and the Responses API, streamed or not).
-- The portal uses the shared `@herkules/ui` primitives but sets its own token values in `web/src/console.css`: neutral greys, one blue accent, and a 14px root size, so the rem-sized primitives come out denser. herkules.dev and the BBS do not use it.
+- The portal uses the shared console look from `@herkules/ui/console.css` (neutral greys, one blue accent, a 14px root size so the rem-sized primitives come out denser) and its theme switch. `web/src/console.css` adds only the chart series colours.
 - Each page is its own chunk. Recharts loads only with the overview.
 
 ## Configuration

@@ -1,13 +1,15 @@
 /**
- * /consent?<signed query> — the grant as a ledger line: client -> resource.
+ * /consent?<signed query> — the grant as three rows: application, resources, account.
  * Better Auth sends here with the original authorize parameters signed;
  * we answer with the same query so nothing about the request is ours to trust.
  */
+import { Avatar, AvatarFallback, AvatarImage } from "@herkules/ui/components/avatar";
 import { Button } from "@herkules/ui/components/button";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 
 import { resourceName } from "../format.ts";
-import { Actions, CenteredCard, Eyebrow, Lede, Loading, PageTitle } from "../layout.tsx";
+import { Actions, CenteredCard, Lede, Loading, PageTitle } from "../layout.tsx";
 import { ErrorNotice } from "../notices.tsx";
 import { readOAuthPageQuery } from "../oauth-query.ts";
 import { HardRedirect, useSession } from "../session.tsx";
@@ -66,47 +68,68 @@ export function ConsentPage() {
 
   return (
     <CenteredCard>
-      <Eyebrow>Connection request</Eyebrow>
       <PageTitle>Allow {clientName}?</PageTitle>
-      <div
-        className="my-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-y border-line py-4 [&_.name]:font-display [&_.name]:text-[1.2rem] [&_.name]:wrap-anywhere [&_.sub]:font-mono [&_.sub]:text-[0.85rem] [&_.sub]:text-muted-foreground [&_.sub]:wrap-anywhere"
-        aria-label="What will be granted"
-      >
-        <div className="min-w-0">
-          <div className="name">{clientName}</div>
-          <div className="sub">{clientId}</div>
-        </div>
-        <div className="font-display text-2xl text-accent" aria-hidden="true">
-          →
-        </div>
-        <div className="min-w-0 text-right">
-          {resources.length === 0 ? (
-            <div className="name">your account</div>
-          ) : (
-            resources.map((r) => (
-              <div key={r}>
-                <div className="name">{titleOf(r)}</div>
-                <div className="sub">{r}</div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-      <Lede>
-        It will act as <strong>{session.user.name}</strong>
+      <Lede className="mb-4">
+        {clientName} is asking to act as you
         {scopes.includes("offline_access") ? " and stay connected until you disconnect it" : ""}.
-        You can disconnect it any time from Settings.
       </Lede>
+      <dl className="m-0 rounded-md border border-line text-sm" aria-label="What will be granted">
+        <Row label="Application">
+          <Named name={clientName} id={clientId} />
+        </Row>
+        <Row label="Access to">
+          {resources.length === 0 ? (
+            <Named name="Your account" />
+          ) : (
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {resources.map((r) => (
+                <li key={r}>
+                  <Named name={titleOf(r)} id={r} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Row>
+        <Row label="As">
+          <span className="flex min-w-0 items-center gap-2">
+            <Avatar size="sm">
+              <AvatarImage src={session.user.image ?? undefined} alt="" />
+              <AvatarFallback>{session.user.name.slice(0, 1)}</AvatarFallback>
+            </Avatar>
+            <span className="truncate font-medium">{session.user.name}</span>
+          </span>
+        </Row>
+      </dl>
+      <p className="mt-3 text-xs text-muted-foreground">
+        You can disconnect it any time from Settings.
+      </p>
       <ErrorNotice error={answer.error} />
-      <Actions>
+      <Actions className="grid grid-cols-2">
         <Button variant="outline" onClick={() => answer.mutate(false)} disabled={busy}>
           {answer.variables === false && busy ? "Denying…" : "Deny"}
         </Button>
-        <span className="flex-1" />
         <Button onClick={() => answer.mutate(true)} disabled={busy}>
           {answer.variables === true && busy ? "Allowing…" : "Allow"}
         </Button>
       </Actions>
     </CenteredCard>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 border-b border-line-2 px-3 py-2.5 last:border-b-0">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="m-0 min-w-0">{children}</dd>
+    </div>
+  );
+}
+
+function Named({ name, id }: { name: string; id?: string }) {
+  return (
+    <>
+      <div className="font-medium wrap-anywhere">{name}</div>
+      {id && <div className="font-mono text-xs text-muted-foreground wrap-anywhere">{id}</div>}
+    </>
   );
 }
