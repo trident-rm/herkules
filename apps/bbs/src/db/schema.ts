@@ -295,6 +295,41 @@ export const apiTokens = pgTable(
   (t) => [index("api_tokens_user_idx").on(t.userId)],
 );
 
+/** A member's bookmark groups. APP-OWNED. Signed-in members can see the public ones. */
+export const bookmarkGroups = pgTable(
+  "bookmark_groups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    public: boolean("public").notNull().default(false),
+    createdAt: ms("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("bookmark_groups_user_name_uq").on(t.userId, t.name)],
+);
+
+/**
+ * One row per group that holds the item, all with the same note. APP-OWNED. `target` is a forum
+ * post number, a document id or `{season}/{number}`. It is not a foreign key: imports and syncs
+ * replace those rows, and a bookmark outlives them.
+ */
+export const bookmarks = pgTable(
+  "bookmarks",
+  {
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => bookmarkGroups.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"article" | "document" | "rule">().notNull(),
+    target: text("target").notNull(),
+    note: text("note").notNull(),
+    createdAt: ms("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.groupId, t.kind, t.target] }),
+    check("bookmarks_kind_ck", sql`${t.kind} in ('article', 'document', 'rule')`),
+  ],
+);
+
 /** Completed changes awaiting a Feishu delivery. The bot consumes them transactionally. */
 export const resourceUpdates = pgTable("resource_updates", {
   syncedAt: ms("synced_at").primaryKey(),

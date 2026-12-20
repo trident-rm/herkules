@@ -7,7 +7,7 @@
  *   GET|POST|DELETE /mcp/bbs            API token or honoAuth(mcp), then MCP       (bearer, member)
  *   GET  /login  GET /callback  POST /logout   @herkules/oauth-client routes       (anon)
  *   GET  /api/v1/*                      the stable API: STABLE below, over /api    (API token, bearer or cookie)
- *   GET  /api/*                         oauth.viewer() then api/routes.ts          (anon; /api/me, /api/tokens guarded)
+ *   GET  /api/*                         oauth.viewer() then api/routes.ts          (anon; a member's own data is guarded)
  *   GET  /assets/*                      immutable static                           (anon)
  *   GET  *                              SPA shell, head-injected for detail pages; 404 shell for unknown ids
  *
@@ -35,6 +35,7 @@ import { RESOURCE_NAME } from "./config.ts";
 import type { Library } from "./library/index.ts";
 import { createBbsServer } from "./mcp/server.ts";
 import type { SpaHandler } from "./spa/static.ts";
+import type { Bookmarks } from "./bookmarks.ts";
 import type { Tokens } from "./tokens.ts";
 import type { UserInfo } from "@herkules/auth-middleware/userinfo";
 
@@ -64,6 +65,7 @@ export interface AppDeps {
   /** Audience `${origin}/api/bbs`; the verifier inside `oauth`. */
   readonly auth: ResourceAuth;
   readonly tokens: Tokens;
+  readonly bookmarks: Bookmarks;
   /** Audience `${origin}/mcp/bbs`. Guards the MCP route; every MCP call needs a member. */
   readonly mcp: ResourceAuth;
   readonly userInfo: UserInfo;
@@ -165,6 +167,7 @@ export function createApp(deps: AppDeps) {
     oauth: deps.oauth,
     auth: deps.auth,
     tokens: deps.tokens,
+    bookmarks: deps.bookmarks,
     userInfo: deps.userInfo,
     onError: deps.onError,
     onArticleRead: deps.onArticleRead,

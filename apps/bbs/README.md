@@ -104,7 +104,7 @@ pending messages to another group.
 - BBS owns its database, corpus, API, MCP tools, crawl state, and search behavior. `services/auth` owns users and resource registration.
 - `PUBLIC_ORIGIN` is the platform origin. It determines issuer and API/MCP audiences. `APP_ORIGIN` is the browser origin. It determines the OAuth callback, cookie, canonical URLs, and page metadata. `src/config.ts` is the boundary.
 - Browser sessions use the `api/bbs` audience through `@herkules/oauth-client`. Agents use the `mcp/bbs` audience through `@herkules/auth-middleware`. Both produce the same `Principal`.
-- Reads through the site's own `/api` are anonymous. `/api/v1`, `/api/me` and `/api/tokens` require membership. Per-user data keys only on `principal.subject`.
+- Reads through the site's own `/api` are anonymous. `/api/v1`, `/api/me`, `/api/tokens`, `/api/bookmarks` and `/api/profiles` require membership; the last three accept only a browser session. Per-user data keys only on `principal.subject`.
 
 ## Connecting an MCP client
 
@@ -117,6 +117,20 @@ pending messages to another group.
 - **Zed.** Use Add Server → Add Remote Server in the Agent settings page, or put `{ "context_servers": { "rm-wenku": { "url": "https://herkules.dev/mcp/bbs" } } }` in Zed's `settings.json`. Leave out `Authorization`; Zed starts the MCP OAuth flow itself.
 - **Gemini CLI.** Run `gemini mcp add --transport http --scope user rm-wenku https://herkules.dev/mcp/bbs`, then run `/mcp auth rm-wenku` inside Gemini CLI. Automatic OAuth discovery uses DCR and a loopback callback.
 - **GitHub Copilot CLI**, and other clients that can only send a fixed header. Create an API token on the account page and put `{ "mcpServers": { "rm-wenku": { "type": "http", "url": "https://herkules.dev/mcp/bbs", "tools": ["*"], "headers": { "Authorization": "Bearer <token>" } } } }` in `~/.copilot/mcp-config.json`. The Copilot coding agent on github.com does not support remote OAuth MCP at all.
+
+## Bookmarks and profiles
+
+A signed-in member bookmarks articles, official documents and rule answers into named groups.
+`rust/src/bookmarks.rs` and `src/bookmarks.ts` implement the same rules:
+
+- A bookmark exists while a group holds it. Deleting a group deletes the bookmarks only it held.
+- Groups start private. `/u/{sub}` shows a member's public groups to signed-in members. Notes are
+  never part of a profile.
+- `bookmarks.target` is a forum post number, a document id or `{season}/{number}`, not a foreign
+  key, because imports and syncs replace those rows. Saving checks that the target exists.
+- Every write answers with the member's whole bookmark state. The browser joins it to the titles
+  it already holds (`web/src/bookmarks/model.ts`).
+- A profile's name and avatar come from the auth service, read with the viewer's own token.
 
 ## API tokens
 
@@ -253,6 +267,7 @@ Revisit when an app needs a server-rendered document with per-user data (the mem
 - `src/library/`: query layer and search results
 - `src/mcp/`: MCP presentation and tools
 - `src/tokens.ts`: members' API tokens
+- `src/bookmarks.ts`: members' bookmark groups
 - `src/import/`: SQLite conversion and verification
 - `src/crawl/`, `src/guard/`, `src/source/`: worker, request policy, forum adapter
 - `tests/import.test.ts`, `tests/search.test.ts`, `tests/crawl.test.ts`, `tests/e2e.test.ts`: binding behavior

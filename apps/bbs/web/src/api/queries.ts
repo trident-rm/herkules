@@ -102,6 +102,18 @@ export function createQueries(api: BbsApi) {
         queryFn: () => api.tokens(),
         staleTime: 30_000,
       }),
+    bookmarks: () =>
+      queryOptions({
+        queryKey: ["bbs", "bookmarks"] as const,
+        queryFn: () => api.bookmarks(),
+        staleTime: 30_000,
+      }),
+    profile: (id: string) =>
+      queryOptions({
+        queryKey: ["bbs", "profile", id] as const,
+        queryFn: () => api.profile(id),
+        staleTime: 0, // its owner may have just changed it
+      }),
   };
 }
 export type Queries = ReturnType<typeof createQueries>;

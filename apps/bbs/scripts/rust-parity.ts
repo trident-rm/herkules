@@ -408,6 +408,8 @@ try {
     "/tags",
     "/status",
     "/account",
+    "/bookmarks",
+    "/u/native-user",
     "/unknown-browser-route",
   ]) {
     const response = await fetch(`${origin}${path}`);

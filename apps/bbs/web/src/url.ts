@@ -42,5 +42,8 @@ export type KbSearch = z.output<typeof kbSearch>;
 export const rulesSearch = z.object({ q: query, at: str(200), season: year });
 export type RulesSearch = z.output<typeof rulesSearch>;
 
+/** `/bookmarks` and `/u/{id}`: the open group. */
+export const groupSearch = z.object({ group: str(36) });
+
 export const accountSearch = z.object({ login_error: str(64) });
 export type AccountSearch = z.output<typeof accountSearch>;

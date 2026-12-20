@@ -5,6 +5,7 @@ import { Fragment, useCallback, useMemo, useState, type ReactNode } from "react"
 
 import type { ArticleDTO } from "../../../src/api/dto.ts";
 import { Byline, fromSummary } from "../articles/ArticleRow.tsx";
+import { BookmarkButton } from "../bookmarks/BookmarkButton.tsx";
 import { articlesOf, type Article } from "../articles/model.ts";
 import { hasContent } from "../lib/ai.ts";
 import { formatCount, formatDate } from "../lib/format.ts";
@@ -63,7 +64,10 @@ function Reader({ id, article }: { id: string; article: ArticleDTO }) {
   return (
     <div className="screen grid grid-cols-1 items-start gap-x-12 gap-y-8 [--measure:1160px] xl:grid-cols-[minmax(0,760px)_minmax(0,280px)]">
       <article className="min-w-0">
-        <h1 className="text-[26px] leading-snug font-semibold">{summary.title}</h1>
+        <div className="flex items-start justify-between gap-4">
+          <h1 className="min-w-0 text-[26px] leading-snug font-semibold">{summary.title}</h1>
+          <BookmarkButton text kind="article" target={id} className="mt-0.5" />
+        </div>
         {prose.deck && prose.deck !== summary.title && (
           <p className="mt-1 text-base text-ink-2">{prose.deck}</p>
         )}

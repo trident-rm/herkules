@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 
+import { MAX_GROUPS } from "../bookmarks.ts";
 import { DEFAULT_LIMIT, MAX_LIMIT } from "../library/cursor.ts";
 
 /** rm-wenku treated `limit=0` as "default"; the SPA still sends it on first load. */
@@ -54,15 +55,30 @@ export const contentQuery = z.object({
 /** An archive ULID, or the forum's own post number. */
 export const articleIdParam = z.string().regex(/^(?:[0-9A-HJKMNP-TV-Z]{26}|[1-9]\d{0,18})$/i);
 
-export const newTokenBody = z.object({
-  name: z
+const printable = (max: number) =>
+  z
     .string()
     .trim()
-    .min(1)
-    .max(80)
-    .regex(/^\P{Cc}*$/u),
+    .max(max)
+    .regex(/^\P{Cc}*$/u);
+/** A name a member typed. */
+const label = printable(80).min(1);
+
+/** A new API token or bookmark group. */
+export const newNameBody = z.object({ name: label });
+/** An API token or a bookmark group. */
+export const uuidParam = z.object({ id: z.uuid() });
+
+export const bookmarkBody = z.object({
+  kind: z.enum(["article", "document", "rule"]),
+  /** A forum post number, a document id or `{season}/{number}`. */
+  target: z.string().regex(/^[1-9]\d{0,18}(?:\/[1-9]\d{0,18})?$/),
+  note: printable(500),
+  groups: z.array(z.uuid()).max(MAX_GROUPS),
 });
-export const tokenParam = z.object({ id: z.uuid() });
+export const bookmarkGroupBody = z.object({ name: label.nullish(), public: z.boolean().nullish() });
+/** The issuer's `sub`. */
+export const memberParam = z.object({ id: z.string().regex(/^[\w-]{1,64}$/) });
 
 /** Our two stored sizes of an article image. */
 export const imageParam = z.object({

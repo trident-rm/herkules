@@ -3,6 +3,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -23,7 +24,8 @@ import type { BbsDb } from "../src/db/index.ts";
 import { sql, eq } from "drizzle-orm";
 import { withRustReads } from "../src/library/rust.ts";
 import { entityKey, type ArticleId } from "../src/library/types.ts";
-import { articles, resourceCatalog, resourcePages } from "../src/db/schema.ts";
+import { articles, bookmarkGroups, resourceCatalog, resourcePages } from "../src/db/schema.ts";
+import { createBookmarks, type BookmarkState } from "../src/bookmarks.ts";
 import { createTokens } from "../src/tokens.ts";
 
 export async function nativeParity(databaseUrl: string, library: Library, db: BbsDb, root: string) {
@@ -45,6 +47,8 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
         const { ids } = (await request.json()) as { ids: string[] };
         return Response.json({ users: ids.map((id) => ({ id, enabled: id !== disabled })) });
       }
+      if (new URL(request.url).pathname === "/auth/api/users/nobody")
+        return Response.json({ error: "not_found" }, { status: 404 });
       if (new URL(request.url).pathname.startsWith("/auth/api/users/"))
         return Response.json({
           id: "native-user",
@@ -95,6 +99,7 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
       secret: clientSecret,
       fetch: outbound,
     }),
+    bookmarks: createBookmarks(db),
     mcp: mcpResource({ issuer, resource: mcp, jwksUrl: `${issuer}/jwks`, fetch: outbound }),
     userInfo: createUserInfo({ baseUrl: publicOrigin }),
     spa: await createSpaHandler({
@@ -463,6 +468,108 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
       checks++;
     }
 
+    // Bookmarks. Each write runs on one server and then the other, and must answer the same.
+    const number = (await library.article(ID.A as ArticleId))!.sourceArticleId;
+    const write = async (method: string, path: string, value?: unknown, cookie = session) => {
+      const answers = [];
+      for (const request of servers) {
+        const response = await request(`/api/bookmarks${path}`, {
+          method,
+          headers: { "content-type": "application/json", cookie },
+          ...(value === undefined ? {} : { body: JSON.stringify(value) }),
+        });
+        answers.push({ status: response.status, body: await response.text().then(body) });
+      }
+      assert.deepEqual(answers[0], answers[1], `${method} ${path} ${JSON.stringify(value)}`);
+      checks++;
+      return answers[0]! as { status: number; body: BookmarkState };
+    };
+    const own = { headers: { cookie: session } };
+    await write("POST", "/groups", { name: " 电控 " });
+    const { groups } = (await write("POST", "/groups", { name: "待读" })).body;
+    assert.deepEqual(
+      groups.map((group) => group.name),
+      ["电控", "待读"],
+    );
+    const [a, b] = groups.map((group) => group.id) as [string, string];
+    const article = { kind: "article", target: number, note: " 第二节 " };
+    for (const [value, status] of [
+      [{ ...article, groups: [a, b] }, 200],
+      [{ ...article, note: "", groups: [a, b] }, 200],
+      [{ ...article, groups: [b, randomUUID()] }, 200],
+      [{ ...article, groups: [] }, 200],
+      [{ ...article, groups: [a, b] }, 200],
+      [{ kind: "rule", target: "2027/3", note: "", groups: [b] }, 200],
+      [{ kind: "rule", target: "2027/99", note: "", groups: [b] }, 404],
+      [{ kind: "rule", target: "2027", note: "", groups: [b] }, 404],
+      [{ kind: "rule", target: "2027/9999999999", note: "", groups: [b] }, 404],
+      [{ kind: "document", target: "404", note: "", groups: [b] }, 404],
+      [{ ...article, target: "2027/3", groups: [b] }, 404],
+      [{ ...article, target: "0", groups: [b] }, 400],
+      [{ ...article, kind: "entity", groups: [b] }, 400],
+      [{ ...article, note: "a\nb", groups: [b] }, 400],
+      [{ ...article, note: "x".repeat(501), groups: [b] }, 400],
+      [{ ...article, groups: ["x"] }, 400],
+      [{ ...article, groups: Array(51).fill(a) }, 400],
+      [article, 400],
+    ] as const) {
+      assert.equal((await write("PUT", "", value)).status, status, JSON.stringify(value));
+    }
+    for (const [value, status] of [
+      [{ public: true }, 200],
+      [{ name: " 电控 2 " }, 200],
+      [{ name: null, public: null }, 200],
+      [{}, 200],
+      [{ name: "待读" }, 409],
+      [{ name: "" }, 400],
+      [{ public: 1 }, 400],
+    ] as const) {
+      assert.equal((await write("PATCH", `/groups/${a}`, value)).status, status);
+    }
+    assert.equal((await write("PATCH", `/groups/${randomUUID()}`, { name: "待读" })).status, 404);
+    assert.equal((await write("PATCH", "/groups/x", {})).status, 404);
+    assert.equal((await write("POST", "/groups", { name: "a\nb" })).status, 400);
+    const { cookie: other } = await fake.signIn(node.app, { subject: "other-user" });
+    assert.equal((await write("PATCH", `/groups/${a}`, { public: false }, other)).status, 404);
+    assert.equal((await write("DELETE", `/groups/${a}`, undefined, other)).status, 404);
+    assert.deepEqual((await write("PUT", "", { ...article, groups: [a] }, other)).body.items, []);
+    assert.equal(await same("/api/bookmarks", own), 200);
+    assert.equal(await same("/api/profiles/native-user", own), 200);
+    assert.equal(await same("/api/profiles/other-user", own), 200);
+    for (const id of ["nobody", "a%2Fb", "x".repeat(65)])
+      assert.equal(await same(`/api/profiles/${id}`, own), 404);
+    for (const path of ["/api/bookmarks", "/api/profiles/native-user"]) {
+      assert.equal(await same(path), 401);
+      const headers = { cookie: session, authorization: `Bearer ${token}` };
+      assert.equal(await same(path, { headers }), 401);
+      await same(path.replace("/api/", "/api/v1/"), own);
+    }
+    assert.equal(
+      await same("/api/bookmarks", {
+        headers: { cookie: session, "sec-fetch-site": "cross-site" },
+      }),
+      200,
+    );
+    const crossSite = { cookie: session, "sec-fetch-site": "cross-site" };
+    assert.equal(await same("/api/bookmarks/groups", post('{"name":"x"}', crossSite)), 401);
+    offline = true;
+    assert.equal(await same("/api/profiles/native-user", own), 503);
+    offline = false;
+    for (let i = 0; i < 48; i++)
+      await db.insert(bookmarkGroups).values({ userId: "native-user", name: `g${i}` });
+    assert.equal((await write("POST", "/groups", { name: "one more" })).status, 409);
+    for (const [request, id] of [
+      [rustRequest, a],
+      [nodeRequest, b],
+    ] as const) {
+      const gone = await request(`/api/bookmarks/groups/${id}`, { method: "DELETE", ...own });
+      assert.equal(gone.status, 200);
+      const left = (await gone.json()) as BookmarkState;
+      assert.equal(left.items.length, id === a ? 2 : 0);
+      checks++;
+    }
+    await db.delete(bookmarkGroups);
+
     const at = new Date("2026-10-01T17:00:00Z");
     const tree = [
       { id: "1", title: "规则手册", children: [{ id: "2", title: "V1.0", children: [] }] },
@@ -492,7 +599,6 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
       checks++;
       assert.deepEqual(await rustClient.listResources(), await nodeClient.listResources());
       checks++;
-      const number = (await library.article(ID.A as ArticleId))!.sourceArticleId;
       const calls = [
         { name: "search_articles", arguments: { query: " " } },
         { name: "search_articles", arguments: { query: "x".repeat(201) } },

@@ -101,7 +101,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .transpose()?
         .map(Arc::new);
     // Keep corpus reads read-only. Native REST writes only the idempotent stale-article refresh
-    // request and members' API tokens.
+    // request, members' API tokens and their bookmarks.
     let refresh_pool = if auth.is_some() {
         Some(
             PgPoolOptions::new()

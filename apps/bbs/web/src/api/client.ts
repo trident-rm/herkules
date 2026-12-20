@@ -21,6 +21,12 @@ import type { AppType } from "../../../src/api/routes.ts"; // type-only: the who
 import type { ResourceCatalog, ResourcePage } from "../../../src/library/resources.ts";
 import type { RuleAnswer, RuleDetail, RuleOverview } from "../../../src/library/rules.ts";
 import type { ArticleIndexEntry } from "../../../src/library/types.ts";
+import type {
+  Bookmark,
+  BookmarkGroup,
+  BookmarkState,
+  PublicBookmark,
+} from "../../../src/bookmarks.ts";
 import type { ApiToken } from "../../../src/tokens.ts";
 
 export class ApiError extends Error {
@@ -40,6 +46,14 @@ type Client = ReturnType<typeof hc<AppType>>;
 /** Real input types: round 1's `zValidator("query", …)` is what makes `hc` see them (a typo'd key is a compile error). */
 export type SearchQuery = InferRequestType<Client["api"]["search"]["$get"]>["query"];
 export type KbBrowseQuery = InferRequestType<Client["api"]["kb"]["browse"]["$get"]>["query"];
+
+export interface Profile {
+  readonly id: string;
+  readonly displayName: string;
+  readonly avatarUrl: string;
+  readonly groups: readonly BookmarkGroup[];
+  readonly items: readonly PublicBookmark[];
+}
 
 /**
  * One method per route the SPA uses (`/api/kb/entities` has no SPA consumer; `/api/me` is not
@@ -66,6 +80,15 @@ export interface BbsApi {
   tokens(): Promise<ApiToken[]>;
   createToken(name: string): Promise<{ token: ApiToken; secret: string }>;
   revokeToken(id: string): Promise<void>;
+  /** The signed-in member's bookmarks; 401 for nobody. Every write answers with the new state. */
+  bookmarks(): Promise<BookmarkState>;
+  /** Puts the item in exactly `groups`; none of them removes it. */
+  saveBookmark(item: Omit<Bookmark, "createdAt">): Promise<BookmarkState>;
+  createGroup(name: string): Promise<BookmarkState>;
+  updateGroup(id: string, change: { name?: string; public?: boolean }): Promise<BookmarkState>;
+  deleteGroup(id: string): Promise<BookmarkState>;
+  /** A member's public groups. */
+  profile(id: string): Promise<Profile | null>;
 }
 
 export interface ApiOptions {
@@ -134,6 +157,19 @@ export function createApi(options: ApiOptions): BbsApi {
       // A 404 means it is already revoked.
       if (!res.ok && res.status !== 404) await fail(res);
     },
+    bookmarks: async () => ok<BookmarkState>(await client.api.bookmarks.$get()),
+    saveBookmark: async (item) =>
+      ok<BookmarkState>(await client.api.bookmarks.$put({ json: item })),
+    createGroup: async (name) =>
+      ok<BookmarkState>(await client.api.bookmarks.groups.$post({ json: { name } })),
+    updateGroup: async (id, change) =>
+      ok<BookmarkState>(
+        await client.api.bookmarks.groups[":id"].$patch({ param: { id }, json: change }),
+      ),
+    deleteGroup: async (id) =>
+      ok<BookmarkState>(await client.api.bookmarks.groups[":id"].$delete({ param: { id } })),
+    profile: async (id) =>
+      okOrNull<Profile>(await client.api.profiles[":id"].$get({ param: { id } })),
   };
 }
 export type { ErrorDTO };

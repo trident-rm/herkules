@@ -66,6 +66,7 @@ import type {
 } from "../src/library/index.ts";
 import { QueryError } from "../src/library/index.ts";
 import type { RuleAnswer } from "../src/library/rules.ts";
+import type { Bookmarks } from "../src/bookmarks.ts";
 import type { Tokens } from "../src/tokens.ts";
 import { createService } from "../src/main.ts";
 import { createSpaHandler } from "../src/spa/static.ts";
@@ -455,11 +456,23 @@ const noTokens: Tokens = {
   authenticate: async () => null,
 };
 
+/** Holds no bookmarks. The real store is tested over PGlite in bookmarks.test.ts. */
+const noBookmarks: Bookmarks = {
+  list: async () => ({ groups: [], items: [] }),
+  published: async () => ({ groups: [], items: [] }),
+  save: async () => {},
+  createGroup: async () => true,
+  updateGroup: async () => "missing",
+  deleteGroup: async () => false,
+};
+
 // ── createFakeApp ───────────────────────────────────────────────────────────
 
 /** The whole HTTP app over fakeLibrary() and the fake issuer: what the API and MCP contract tests exercise. */
 export async function createFakeApp(
-  options?: Partial<Pick<AppDeps, "onArticleRead" | "onError" | "ping" | "tokens">> & {
+  options?: Partial<
+    Pick<AppDeps, "onArticleRead" | "onError" | "ping" | "tokens" | "bookmarks" | "userInfo">
+  > & {
     decorateLibrary?: (local: Library) => Library;
   },
 ) {
@@ -486,8 +499,9 @@ export async function createFakeApp(
     oauth,
     auth: api,
     tokens: options?.tokens ?? noTokens,
+    bookmarks: options?.bookmarks ?? noBookmarks,
     mcp,
-    userInfo: createUserInfo({ baseUrl: ORIGIN, fetch: fake.fetch }),
+    userInfo: options?.userInfo ?? createUserInfo({ baseUrl: ORIGIN, fetch: fake.fetch }),
     spa: await createSpaHandler({ webDir: null, library: reads, appOrigin: APP_ORIGIN }),
     appOrigin: APP_ORIGIN,
     ping: options?.ping ?? (async () => {}),

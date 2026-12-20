@@ -5,6 +5,8 @@ import { Check, ChevronLeft, ExternalLink, Link2 } from "lucide-react";
 import { useState } from "react";
 
 import type { ResourceAttachment } from "../../../src/library/resources.ts";
+import { BookmarkButton } from "../bookmarks/BookmarkButton.tsx";
+import { ruleTarget } from "../bookmarks/model.ts";
 import { formatDate } from "../lib/format.ts";
 import { chinese } from "../lib/title.ts";
 import { Lightbox } from "../reader/Lightbox.tsx";
@@ -74,6 +76,7 @@ export function RuleDetail({
           </p>
         </div>
         <div className="flex gap-2">
+          <BookmarkButton text {...ruleTarget(rule)} />
           <CopyLink path={`/rules/${rule.season}/${rule.number}`} />
           {source && (
             <Button variant="outline" size="sm" asChild>
