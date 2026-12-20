@@ -12,8 +12,8 @@ import "./styles.css";
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
-const q = createQueries(createApi({ origin: location.origin }));
-const router = createAppRouter({ queryClient, q });
+const api = createApi({ origin: location.origin });
+const router = createAppRouter({ queryClient, q: createQueries(api), api });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1134,7 +1134,6 @@ name = "herkules-ai"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.23.1",
  "bytes",
  "chrono",
  "futures-util",
@@ -1144,7 +1143,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.0",
  "sqlx",
  "tokio",
  "tower",
@@ -1165,6 +1163,7 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "futures-util",
+ "hex",
  "hkdf",
  "rand 0.10.3",
  "reqwest",
@@ -2988,6 +2987,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "url",
+ "uuid",
  "webpki-roots 1.0.9",
 ]
 
@@ -3055,6 +3055,7 @@ dependencies = [
  "sqlx-core",
  "thiserror",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -3090,6 +3091,7 @@ dependencies = [
  "stringprep",
  "thiserror",
  "tracing",
+ "uuid",
  "whoami",
 ]
 
@@ -3116,6 +3118,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -3715,6 +3718,7 @@ checksum = "2ef6dac1e96601b4fb3acccccff2139741fcb757cb9a36089bf5be91cfb285ce"
 dependencies = [
  "getrandom 0.4.3",
  "js-sys",
+ "serde_core",
  "wasm-bindgen",
 ]
 

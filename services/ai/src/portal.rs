@@ -17,14 +17,14 @@ use axum::{
     routing::{delete, get, post, put},
 };
 use chrono::{DateTime, TimeDelta, Utc};
-use herkules_auth::{Failure, Principal, with_cookies};
+use herkules_auth::{Failure, Principal, keys, with_cookies};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
     App,
     backends::{BackendPolicy, Routing, Source, State as BackendState},
-    cloudflare, config, db, keys, levels,
+    cloudflare, config, db, levels,
 };
 
 type AppState = State<Arc<App>>;
@@ -177,7 +177,7 @@ async fn create_key(
             "name must be 1-80 printable characters",
         );
     }
-    let key = keys::generate();
+    let key = keys::generate(db::KEY_PREFIX);
     match db::create_key(&app.db, &p.subject, name, &key.hash, &key.prefix).await {
         Ok(row) => (
             StatusCode::CREATED,

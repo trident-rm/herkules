@@ -3,14 +3,14 @@
  * Postgres, by way of herkules-old's measured translation — ms INTEGER ->
  * `timestamptz(3)`, 0/1 -> `boolean`, JSON TEXT -> `jsonb`, `title_labels` ->
  * `text[]`, FTS5 virtual tables -> real tables. Dropped per FRAME: `users` /
- * `sessions` / `api_tokens` (identity is the issuer's), `article_chunks` +
+ * `sessions` (identity is the issuer's), the old `api_tokens`, `article_chunks` +
  * pgvector, every PGroonga index, and `article_ai.context_text`.
  *
  * Ownership rule: every table here except `import_runs` and `corpus_versions` is written by
  * `bbs import` (truncate-and-reload — DEPRECATED since Frame 2: the cutover tool and dev loader)
  * and, from Frame 2, by `bbs-worker` through crawl/corpus.ts — the only runtime writer. The API
- * process has exactly one write: articles.refresh_requested_at (crawl/corpus.ts noteArticleRead,
- * called from the REST GET article route). Derived columns are computed by the same four functions
+ * process writes two things: articles.refresh_requested_at (crawl/corpus.ts noteArticleRead,
+ * called from the REST GET article route) and `api_tokens`. Derived columns are computed by the same four functions
  * on both write paths (content/render.ts, content/title.ts, import/derive.ts buildDocument +
  * resolveLinkTarget) and are versioned in `corpus_versions`; they are never synchronised, only
  * rederived (crawl/rederive.ts). The AI tables stay import-only: no phase writes them yet.
@@ -50,6 +50,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 import type { ResourceAttachment, ResourceNode } from "../library/resources.ts";
 
@@ -189,7 +190,7 @@ export const articleImages = pgTable(
     articleId: text("article_id")
       .notNull()
       .references(() => articles.id, { onDelete: "cascade" }),
-    url: text("url").notNull(), // hot-linked to the forum CDN; nothing is stored locally
+    url: text("url").notNull(), // the original on the forum's CDN; IMAGE_DIR holds resized copies by `id`
     alt: text("alt"),
     position: integer("position").notNull(),
     caption: text("caption"), // AI-written; `COALESCE(NULLIF(alt,''), caption)` on read
@@ -277,6 +278,22 @@ export const ruleAnswers = pgTable("rule_answers", {
   answerFiles: jsonb("answer_files").$type<ResourceAttachment[]>().notNull(),
   updatedAt: ms("updated_at").notNull(),
 });
+
+/** Members' API tokens. APP-OWNED: an import does not touch it. `userId` is the issuer's `sub`. */
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    /** Lowercase hex SHA-256. The token itself is shown once and not stored. */
+    hash: text("hash").notNull().unique(),
+    prefix: text("prefix").notNull(),
+    createdAt: ms("created_at").notNull().defaultNow(),
+    lastUsedAt: ms("last_used_at"),
+  },
+  (t) => [index("api_tokens_user_idx").on(t.userId)],
+);
 
 /** Completed changes awaiting a Feishu delivery. The bot consumes them transactionally. */
 export const resourceUpdates = pgTable("resource_updates", {

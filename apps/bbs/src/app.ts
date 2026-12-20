@@ -4,9 +4,10 @@
  *
  *   GET  /healthz                       db ping                                    (anon)
  *   GET  /mcp/bbs/healthz                                                          (anon)
- *   GET|POST|DELETE /mcp/bbs            honoAuth(mcp) then the MCP handler         (bearer, member)
+ *   GET|POST|DELETE /mcp/bbs            API token or honoAuth(mcp), then MCP       (bearer, member)
  *   GET  /login  GET /callback  POST /logout   @herkules/oauth-client routes       (anon)
- *   GET  /api/*                         oauth.viewer() then api/routes.ts          (anon; /api/me guarded)
+ *   GET  /api/v1/*                      the stable API: STABLE below, over /api    (API token, bearer or cookie)
+ *   GET  /api/*                         oauth.viewer() then api/routes.ts          (anon; /api/me, /api/tokens guarded)
  *   GET  /assets/*                      immutable static                           (anon)
  *   GET  *                              SPA shell, head-injected for detail pages; 404 shell for unknown ids
  *
@@ -20,25 +21,49 @@
  * token for one is rejected by the other — done-predicate 4. What they share is
  * `Principal`: `oauth.viewer()`, `oauth.guard()` and `honoAuth()` all write the
  * same `c.var.principal`, so no handler knows what kind of caller it has.
+ * A member's API token (tokens.ts) is accepted for both, except on plain `/api`.
  */
 import type { ResourceAuth } from "@herkules/auth-middleware";
-import { honoAuth } from "@herkules/auth-middleware/hono";
+import { honoAuth, type AuthEnv } from "@herkules/auth-middleware/hono";
 import { principalOf, toAuthInfo } from "@herkules/auth-middleware/mcp";
 import type { HonoOAuth, ViewerEnv } from "@herkules/oauth-client/hono";
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 
 import { createApi } from "./api/routes.ts";
 import { RESOURCE_NAME } from "./config.ts";
 import type { Library } from "./library/index.ts";
 import { createBbsServer } from "./mcp/server.ts";
 import type { SpaHandler } from "./spa/static.ts";
+import type { Tokens } from "./tokens.ts";
 import type { UserInfo } from "@herkules/auth-middleware/userinfo";
+
+/** The routes of `/api/v1`, documented in API.md. A change that would break a reader needs a v2. */
+const STABLE = [
+  "/articles",
+  "/articles/:id",
+  "/articles/:id/content",
+  "/articles/:id/ai",
+  "/search",
+  "/tags",
+  "/kb/browse",
+  "/kb/entities",
+  "/kb/entities/:name",
+  "/resources",
+  "/resources/:id",
+  "/rules",
+  "/rules/:season",
+  "/rules/:season/:number",
+  "/status",
+];
 
 export interface AppDeps {
   readonly library: Library;
   /** Login/callback/logout + viewer()/guard(). Built over `apiResource` in main.ts. */
   readonly oauth: HonoOAuth;
+  /** Audience `${origin}/api/bbs`; the verifier inside `oauth`. */
+  readonly auth: ResourceAuth;
+  readonly tokens: Tokens;
   /** Audience `${origin}/mcp/bbs`. Guards the MCP route; every MCP call needs a member. */
   readonly mcp: ResourceAuth;
   readonly userInfo: UserInfo;
@@ -121,20 +146,45 @@ export function createApp(deps: AppDeps) {
     }
   });
   app.get(`${mcpPath}/healthz`, (c) => c.json({ ok: true }));
-  app.on(["GET", "POST", "DELETE"], mcpPath, honoAuth(deps.mcp), (c) =>
+  /** An API token's owner, or whoever `otherwise` accepts. */
+  const member =
+    (auth: ResourceAuth, otherwise: MiddlewareHandler<AuthEnv>): MiddlewareHandler<AuthEnv> =>
+    async (c, next) => {
+      const caller = await deps.tokens.authenticate(c.req.raw, auth.resource);
+      if (caller === null) return otherwise(c, next);
+      if (caller === "unavailable") return auth.deny.unavailable();
+      c.set("principal", caller);
+      await next();
+    };
+  app.on(["GET", "POST", "DELETE"], mcpPath, member(deps.mcp, honoAuth(deps.mcp)), (c) =>
     handler.fetch(c.req.raw, { authInfo: toAuthInfo(c.var.principal) }),
   );
   app.route("/", deps.oauth.routes);
-  app.route(
-    "/",
-    createApi({
-      library: deps.library,
-      oauth: deps.oauth,
-      userInfo: deps.userInfo,
-      onError: deps.onError,
-      onArticleRead: deps.onArticleRead,
-    }),
+  const api = createApi({
+    library: deps.library,
+    oauth: deps.oauth,
+    auth: deps.auth,
+    tokens: deps.tokens,
+    userInfo: deps.userInfo,
+    onError: deps.onError,
+    onArticleRead: deps.onArticleRead,
+  });
+  const reader = member(deps.auth, deps.oauth.guard({ role: "member" }));
+  for (const path of STABLE) {
+    app.get(`/api/v1${path}`, reader, async (c) => {
+      // The caller is known by now, and these answers do not depend on who it is.
+      const url = c.req.url.replace("/api/v1/", "/api/");
+      const response = await api.request(url, { signal: c.req.raw.signal });
+      return new Response(response.body, {
+        status: response.status,
+        headers: { ...Object.fromEntries(response.headers), "cache-control": "no-store" },
+      });
+    });
+  }
+  app.all("/api/v1/*", (c) =>
+    c.json({ error: "not_found", error_description: "no such route" }, 404),
   );
+  app.route("/", api);
   deps.spa.mount(app); // LAST
 
   return { app, close: () => handler.close() };

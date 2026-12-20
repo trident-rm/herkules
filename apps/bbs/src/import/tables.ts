@@ -226,7 +226,7 @@ export const TABLES: readonly TableSpec[] = [
 export const SKIPPED: Readonly<Record<string, string>> = {
   users: "identity is the herkules issuer's; ai_usage.user_id is mapped with --user-map",
   sessions: "apps/bbs has no session table (sealed cookie via @herkules/oauth-client)",
-  api_tokens: "PATs are out of scope; agents authenticate with issuer-minted JWTs",
+  api_tokens: "belonged to the old site's own accounts; members create new ones",
 };
 
 /** rm-wenku's sqlx migration versions this importer understands. */

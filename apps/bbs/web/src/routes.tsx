@@ -14,6 +14,7 @@ import {
 
 import { AboutPage } from "./about/AboutPage.tsx";
 import { AccountPage } from "./account/AccountPage.tsx";
+import type { BbsApi } from "./api/client.ts";
 import type { Queries } from "./api/queries.ts";
 import { ArticlesPage } from "./articles/ArticlesPage.tsx";
 import { HomePage } from "./home/HomePage.tsx";
@@ -42,6 +43,8 @@ import {
 export interface RouterContext {
   readonly queryClient: QueryClient;
   readonly q: Queries;
+  /** For the writes; every read goes through `q`. */
+  readonly api: BbsApi;
 }
 
 /** The shell. `errorComponent` is deliberately NOT here: a screen's failure must not replace the header. */
@@ -223,7 +226,10 @@ export const accountRoute = createRoute({
   errorComponent,
   path: "/account",
   validateSearch: accountSearch,
-  loader: ({ context: { queryClient, q } }) => queryClient.ensureQueryData(q.viewer()),
+  loader: async ({ context: { queryClient, q } }) => {
+    const { viewer } = await queryClient.ensureQueryData(q.viewer());
+    if (viewer) await queryClient.ensureQueryData(q.tokens());
+  },
   component: AccountPage,
 });
 

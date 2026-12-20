@@ -1,27 +1,29 @@
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::Request,
     extract::{
         Path, Query, State,
-        rejection::{PathRejection, QueryRejection},
+        rejection::{JsonRejection, PathRejection, QueryRejection},
     },
     http::HeaderMap,
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
+    auth::{Failure, Principal},
     feed::{FeedError, FeedQuery},
     images,
     kb::{EntityQuery, KbQuery, entity_key},
     library::{ContentFormat, Library, article_id},
     resources, rules,
     search::SearchError,
+    tokens::{MAX_PER_USER, Tokens, bearer},
 };
 
 #[derive(Clone)]
@@ -31,34 +33,45 @@ pub struct AppState {
     pub auth: Option<Arc<crate::session::Auth>>,
     pub refresh_pool: Option<sqlx::PgPool>,
     pub image_dir: Option<Arc<std::path::Path>>,
+    pub tokens: Option<Arc<Tokens>>,
+}
+
+/// The stable API, documented in `API.md`. Mounted at `/api/v1`, where every caller is known, and
+/// at `/api` for the site itself. A change that would break a v1 reader needs a new version.
+fn stable() -> Router<AppState> {
+    Router::new()
+        .route("/articles", get(feed))
+        .route("/articles/{id}", get(article))
+        .route("/articles/{id}/content", get(content))
+        .route("/articles/{id}/ai", get(ai))
+        .route("/search", get(search))
+        .route("/tags", get(tags))
+        .route("/kb/browse", get(kb_browse))
+        .route("/kb/entities", get(entities))
+        .route("/kb/entities/{name}", get(entity))
+        .route("/resources", get(resource_catalog))
+        .route("/resources/{id}", get(resource_page))
+        .route("/rules", get(rule_overview))
+        .route("/rules/{season}", get(rule_season))
+        .route("/rules/{season}/{number}", get(rule_answer))
+        .route("/status", get(status))
 }
 
 pub fn router(state: AppState) -> Router {
     let mut app = Router::new()
         .route("/healthz", get(health))
-        .route("/api/viewer", get(viewer))
-        .route("/api/me", get(me))
         .route("/login", get(login))
         .route("/callback", get(callback))
         .route("/logout", post(logout))
-        .route("/api/articles", get(feed))
-        .route("/api/search", get(search))
-        .route("/api/kb/browse", get(kb_browse))
-        .route("/api/kb/entities", get(entities))
-        .route("/api/kb/entities/{name}", get(entity))
-        .route("/api/kb/entities/{name}/head", get(entity_head))
-        .route("/api/status", get(status))
-        .route("/api/resources", get(resource_catalog))
-        .route("/api/resources/{id}", get(resource_page))
-        .route("/api/rules", get(rule_overview))
-        .route("/api/rules/{season}", get(rule_season))
-        .route("/api/rules/{season}/{number}", get(rule_answer))
+        .nest("/api/v1", stable())
+        .nest("/api", stable())
+        .route("/api/viewer", get(viewer))
+        .route("/api/me", get(me))
+        .route("/api/tokens", get(list_tokens).post(create_token))
+        .route("/api/tokens/{id}", delete(revoke_token))
         .route("/api/article-index", get(article_index))
         .route("/api/articles/{id}/head", get(head))
-        .route("/api/articles/{id}", get(article))
-        .route("/api/articles/{id}/content", get(content))
-        .route("/api/articles/{id}/ai", get(ai))
-        .route("/api/tags", get(tags))
+        .route("/api/kb/entities/{name}/head", get(entity_head))
         .fallback(|| async { error(StatusCode::NOT_FOUND, "not_found", "no such route") })
         .layer(middleware::from_fn_with_state(state.clone(), api_auth))
         // Outside the API's session check: these are public, immutable files.
@@ -68,10 +81,12 @@ pub fn router(state: AppState) -> Router {
             StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
         };
         let library = state.library.clone();
+        let app_origin: Arc<str> = state.app_origin.as_str().into();
         let service = StreamableHttpService::new(
             move || {
                 Ok(crate::mcp::Mcp {
                     library: library.clone(),
+                    app_origin: app_origin.clone(),
                 })
             },
             Arc::new(LocalSessionManager::default()),
@@ -127,17 +142,30 @@ async fn mcp_auth(State(state): State<AppState>, mut request: Request, next: Nex
         return next.run(request).await;
     }
     let auth = state.auth.as_ref().expect("MCP only mounted with auth");
-    match auth
-        .verifier
-        .header(request.headers(), &auth.mcp_resource)
-        .await
-    {
+    let caller = match token_caller(&state, request.headers(), &auth.mcp_resource).await {
+        Some(caller) => caller,
+        None => {
+            auth.verifier
+                .header(request.headers(), &auth.mcp_resource)
+                .await
+        }
+    };
+    match caller {
         Ok(principal) => {
             request.extensions_mut().insert(principal);
             next.run(request).await
         }
         Err(failure) => failure.response(&auth.mcp_resource, true),
     }
+}
+/// The owner of a presented API token; `None` when the request carries no such token.
+async fn token_caller(
+    state: &AppState,
+    headers: &HeaderMap,
+    resource: &str,
+) -> Option<Result<Principal, Failure>> {
+    let tokens = state.tokens.as_ref()?;
+    tokens.authenticate(bearer(headers)?, resource).await
 }
 async fn api_auth(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
     if !request.uri().path().starts_with("/api/") {
@@ -153,7 +181,28 @@ async fn api_auth(State(state): State<AppState>, mut request: Request, next: Nex
         }
         return next.run(request).await;
     };
-    let outcome = auth.resolve(request.headers(), request.method()).await;
+    let path = request.uri().path();
+    let versioned = path.starts_with("/api/v1/");
+    if versioned
+        && let Some(caller) = token_caller(&state, request.headers(), &auth.api_resource).await
+    {
+        let mut response = match caller {
+            Ok(_) => next.run(request).await,
+            Err(failure) => failure.response(&auth.api_resource, false),
+        };
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+        return response;
+    }
+    let tokens = path == "/api/tokens" || path.starts_with("/api/tokens/");
+    let members_only = versioned || tokens || path == "/api/me";
+    let mut outcome = auth.resolve(request.headers(), request.method()).await;
+    if tokens && outcome.explicit {
+        // Only a browser session manages tokens, so no credential can mint another.
+        outcome.principal = None;
+        outcome.failure = Some(Failure::Invalid);
+    }
     if outcome.explicit
         && let Some(f) = outcome.failure
     {
@@ -164,11 +213,11 @@ async fn api_auth(State(state): State<AppState>, mut request: Request, next: Nex
     }
     if let Some(p) = outcome.principal {
         request.extensions_mut().insert(p);
-    } else if request.uri().path() == "/api/me" {
+    } else if members_only {
         return crate::session::with_cookies(
             outcome
                 .failure
-                .unwrap_or(crate::auth::Failure::Missing)
+                .unwrap_or(Failure::Missing)
                 .response(&auth.api_resource, false),
             outcome.cookies,
         );
@@ -206,6 +255,59 @@ async fn me(
         ),
     }
 }
+#[derive(Deserialize)]
+struct NewToken {
+    name: String,
+}
+
+async fn list_tokens(
+    State(state): State<AppState>,
+    Extension(p): Extension<Principal>,
+) -> Result<Response, ApiError> {
+    let tokens = state.tokens.ok_or(ApiError::Missing)?;
+    Ok(Json(json!({ "items": tokens.list(&p.subject).await? })).into_response())
+}
+
+async fn create_token(
+    State(state): State<AppState>,
+    Extension(p): Extension<Principal>,
+    body: Result<Json<NewToken>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let tokens = state.tokens.ok_or(ApiError::Missing)?;
+    let name = body
+        .map_err(|_| ApiError::InvalidToken)?
+        .0
+        .name
+        .trim()
+        .to_owned();
+    if name.is_empty() || name.encode_utf16().count() > 80 || name.chars().any(char::is_control) {
+        return Err(ApiError::InvalidToken);
+    }
+    let (token, secret) = tokens
+        .create(&p.subject, &name)
+        .await?
+        .ok_or(ApiError::TooManyTokens)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "token": token, "secret": secret })),
+    )
+        .into_response())
+}
+
+async fn revoke_token(
+    State(state): State<AppState>,
+    Extension(p): Extension<Principal>,
+    path: Result<Path<sqlx::types::Uuid>, PathRejection>,
+) -> Result<StatusCode, ApiError> {
+    let tokens = state.tokens.ok_or(ApiError::Missing)?;
+    let Path(id) = path.map_err(|_| ApiError::Missing)?;
+    if tokens.revoke(&p.subject, id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::Missing)
+    }
+}
+
 async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -268,6 +370,8 @@ pub enum ApiError {
     Invalid,
     InvalidResource,
     InvalidRules,
+    InvalidToken,
+    TooManyTokens,
     Feed(FeedError),
     Search(SearchError),
     Missing,
@@ -295,6 +399,16 @@ impl IntoResponse for ApiError {
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
                 "invalid season or number",
+            ),
+            Self::InvalidToken => error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "name must be 1-80 printable characters",
+            ),
+            Self::TooManyTokens => error(
+                StatusCode::CONFLICT,
+                "too_many_tokens",
+                &format!("a member can have {MAX_PER_USER} tokens"),
             ),
             Self::Feed(FeedError::InvalidQuery) => error(
                 StatusCode::BAD_REQUEST,
@@ -648,6 +762,7 @@ mod tests {
             auth: None,
             refresh_pool: None,
             image_dir: None,
+            tokens: None,
         });
         for (path, status) in [
             ("/api/articles/not-an-id", 400),

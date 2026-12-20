@@ -1,7 +1,7 @@
 //! Whether a key's owner is still an active Herkules member.
 //!
-//! The auth service's private `POST /auth/internal/ai-membership` answers for up to 100
-//! users with a dedicated secret. Answers are cached for [`TTL`], so disabling or removing a
+//! The auth service answers on a private route for each application, `ai-membership` or
+//! `bbs-membership` under `/auth/internal/`, with that application's secret. Answers are cached for [`TTL`], so disabling or removing a
 //! user stops their keys within that time. When the auth service cannot answer, requests
 //! fail closed.
 

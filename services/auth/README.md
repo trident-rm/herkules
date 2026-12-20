@@ -57,6 +57,9 @@ every boot.
 request order; a missing or disabled user is `enabled: false`. The gateway calls it over
 the private network. Caddy answers 404 for every `/auth/internal/*` path.
 
+`POST /auth/internal/bbs-membership` is the same read for BBS API tokens, with
+`Authorization: Bearer <BBS_CLIENT_SECRET>`.
+
 ## Cloudflare Access
 
 Set `CLOUDFLARE_TEAM_NAME` (the label before `.cloudflareaccess.com`) and

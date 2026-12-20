@@ -96,6 +96,12 @@ export function createQueries(api: BbsApi) {
         staleTime: 30_000,
         refetchOnWindowFocus: true, // a sign-in in another tab shows up
       }),
+    tokens: () =>
+      queryOptions({
+        queryKey: ["bbs", "tokens"] as const,
+        queryFn: () => api.tokens(),
+        staleTime: 30_000,
+      }),
   };
 }
 export type Queries = ReturnType<typeof createQueries>;

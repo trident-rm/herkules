@@ -1,7 +1,8 @@
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 
 import type { BbsDb } from "../db/index.ts";
 import { ruleAnswers, ruleSeasons } from "../db/schema.ts";
+import { parseTerms } from "../db/search/terms.ts";
 import type { ResourceAttachment } from "./resources.ts";
 
 const LATEST = 5;
@@ -80,6 +81,26 @@ export async function getRuleSeason(db: BbsDb, season: number): Promise<RuleAnsw
     .from(ruleAnswers)
     .where(eq(ruleAnswers.season, season))
     .orderBy(desc(ruleAnswers.id));
+  return rows.map(wire);
+}
+
+/** Answers containing every term, newest first. */
+export async function searchRules(
+  db: BbsDb,
+  query: { q: string; season?: number; limit: number },
+): Promise<RuleAnswer[]> {
+  const text = sql`lower(normalize(concat_ws(' ', ${ruleAnswers.question}, ${ruleAnswers.answer}, ${ruleAnswers.school}, ${ruleAnswers.team}), NFKC))`;
+  const rows = await db
+    .select(COLUMNS)
+    .from(ruleAnswers)
+    .where(
+      and(
+        query.season === undefined ? undefined : eq(ruleAnswers.season, query.season),
+        ...parseTerms(query.q).map((term) => sql`${text} LIKE ${`%${term.pattern}%`}`),
+      ),
+    )
+    .orderBy(desc(ruleAnswers.id))
+    .limit(query.limit);
   return rows.map(wire);
 }
 

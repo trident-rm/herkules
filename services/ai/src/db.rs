@@ -12,6 +12,9 @@ use crate::{
     usage::Stats,
 };
 
+/// What every gateway key starts with.
+pub const KEY_PREFIX: &str = "sk-hk-";
+
 pub async fn connect(url: &str, connections: u32) -> Result<PgPool, sqlx::Error> {
     let pool = PgPoolOptions::new()
         .max_connections(connections)

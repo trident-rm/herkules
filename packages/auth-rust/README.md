@@ -38,6 +38,7 @@ The identity service must register the confidential client, exact `app_origin/ca
 - `Verifier::new` / `header` / `verify` provide standalone bearer verification against a configured issuer, JWKS URL and caller-supplied HTTP(S) resource audience. `Principal` and `Failure` follow [the token contract](../../docs/tokens.md), including API and MCP OAuth challenges. Reuse the verifier so its JWKS cache is shared.
 - `Auth::resolve(headers, method)` resolves bearer/cookie precedence and refreshes sessions. It returns a `Session` with principal, failure, explicit-bearer flag and cookies. The application chooses optional or guarded access; append returned cookies with `with_cookies`, including on error responses. Never ignore an explicit bearer failure.
 - `Auth::login`, `callback` and `logout` return Axum responses. Apps mount `/login`, `/callback` and **POST-only** `/logout`; the crate does not mount routes or enforce HTTP methods for you. Login failure redirects to the configured local path with `login_error`.
+- `keys` makes, hashes and recognises long-lived API keys; `membership::Membership` asks the auth service whether a key's owner is still an active member, and caches the answer for 20 seconds. The AI gateway and BBS use both. Applications own the key table and its routes.
 - `Auth::user_profile` fetches the Herkules user-info endpoint with the principal's token. Applications own their viewer DTO, profile fallback, membership policy and HTML.
 
 ## Binding decisions

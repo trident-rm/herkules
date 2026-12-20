@@ -87,8 +87,6 @@ try {
   });
   const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
   const rust = withRustReads(fixture.library, { origin });
-  let checks = await nativeParity(databaseUrl.href, fixture.library, fixture.db, root);
-  checks += await issuerParity(databaseUrl.href, root);
   const ruleAt = new Date("2026-12-17T09:34:20.000Z");
   await fixture.db.insert(ruleSeasons).values(
     [2026, 2027].map((season) => ({
@@ -113,6 +111,8 @@ try {
       updatedAt: ruleAt,
     })),
   );
+  let checks = await nativeParity(databaseUrl.href, fixture.library, fixture.db, root);
+  checks += await issuerParity(databaseUrl.href, root);
   for (const [path, expected] of [
     ["/api/rules", await fixture.library.ruleOverview()],
     ["/api/rules/2026", await fixture.library.ruleSeason(2026)],

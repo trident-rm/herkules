@@ -1,11 +1,11 @@
 /**
- * The MCP server at /mcp/bbs: rm-wenku's ten read tools over the SAME Library
- * the REST API uses, plus the `rm://articles/{id}` resources. Built FRESH per
+ * The MCP server at /mcp/bbs: read tools over the SAME Library the REST API
+ * uses, plus the `rm://articles/{id}` resources. Built FRESH per
  * request around the verified caller; a server instance never outlives the
  * principal it was built for.
  *
  * `ask_article` is omitted: inference is out of scope. AUTH: every MCP call
- * requires a member — enforced by `honoAuth(deps.mcp)` in app.ts before this
+ * requires a member — enforced by `member(deps.mcp, …)` in app.ts before this
  * file runs; a token minted for `mcp/directory` is refused there with the
  * contract's 401 (done-predicate 4). The web is a public archive, agents are
  * members: the frame's decision, not an oversight.
@@ -23,7 +23,12 @@
  * | list_entities   | limit 1..500 (100), query?                               | entities()              |
  * | get_entity      | name, compact (default true)                             | entity()                |
  * | list_tags       | —                                                        | tags()                  |
+ * | search_rules    | query, season?, limit 1..50 (20)                         | searchRules()           |
+ * | get_rule        | season, number                                           | ruleAnswer()            |
+ * | list_documents  | —                                                        | resourceCatalog()       |
+ * | get_document    | id, max_chars, offset                                    | resourcePage()          |
  * | library_status  | —                                                        | status() + caller       |
+ * `id` of an article is its archive id or its forum post number.
  * Two rm-wenku tool bugs gone for free: `list_articles` no longer fetches a tldr per row;
  * `search_kb` no longer intersects a 1000-row browse with a 100-row search client-side
  * (`q` is pushed into the browse SQL). All tools: `annotations: { readOnlyHint: true }`.
@@ -33,8 +38,11 @@ import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontex
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
+import { extract } from "../content/extract.ts";
 import type { ArticleId, Cursor, Library } from "../library/index.ts";
 import { QueryError, articleId, entityKey } from "../library/index.ts";
+import type { ResourceNode } from "../library/resources.ts";
+import type { RuleAnswer } from "../library/rules.ts";
 import {
   DEFAULT_MAX_CHARS,
   MAX_MAX_CHARS,
@@ -46,11 +54,21 @@ import {
 
 export const SERVER_INFO = { name: "rm-wenku", version: "2.0.0" } as const;
 
+/** Kept equal to `INSTRUCTIONS` in `rust/src/mcp.rs`. */
+const INSTRUCTIONS =
+  "RM 文库 mirrors the RoboMaster developer forum in Chinese: community articles with tags, links and images (some with model-written overviews and knowledge-base entries), the organisers' official documents, and their answers to teams' rules questions. For a rules question, search the rules answers and read the rules manual among the documents. Search is substring-based; prefer specific Chinese terms or part numbers. Every tool is read-only.";
+
 export interface BbsMcpDeps {
   readonly library: Library;
   /** For `rm://` resource URIs and the article links tools return. */
   readonly appOrigin: string;
 }
+
+type Slice = Partial<ReturnType<typeof sliceContent>>;
+const titled = (title: string, slice?: Slice) =>
+  slice?.nextOffset === undefined
+    ? title
+    : `${title} (content continues at offset ${slice.nextOffset} of ${slice.totalChars})`;
 
 const limit = (max: number, dflt: number) => z.number().int().min(1).max(max).default(dflt);
 const scope = z.enum(["all", "title", "kb"]).default("all");
@@ -58,8 +76,17 @@ const tagFilters = {
   tag: z.string().optional().describe("Exact `group/name` tag"),
   group: z.string().optional().describe("Tag group (the part before `/`)"),
 };
-const idInput = z.string().describe("Article id (26-character ULID)");
+const idInput = z
+  .string()
+  .describe("Article id (26-character ULID), or the post number in a forum article link");
+const slicing = {
+  max_chars: z.number().int().min(1).max(MAX_MAX_CHARS).default(DEFAULT_MAX_CHARS),
+  offset: z.number().int().min(0).default(0),
+};
+const season = z.number().int().min(1).max(9999).describe("Competition year, such as 2027");
 const cursorInput = z.string().optional().describe("Opaque cursor from a previous page");
+
+const POST_NUMBER = /^[1-9]\d{0,18}$/;
 
 const hitOutput = z.object({
   id: z.string(),
@@ -79,12 +106,22 @@ const anyRecord = z.record(z.string(), z.unknown());
 
 export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServer {
   const lib = deps.library;
-  const server = new McpServer(SERVER_INFO, {
-    instructions:
-      "RM 文库: the RoboMaster developer-forum archive — ~900 Chinese articles with tags, links and images, plus model-written overviews and knowledge-base entries for ~105 of them. Search is substring-based; prefer specific Chinese terms or part numbers. Every tool is read-only.",
-  });
+  const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
   const readOnly = { readOnlyHint: true } as const;
-  const idOf = (raw: string): ArticleId | null => articleId(raw);
+  const idOf = async (raw: string): Promise<ArticleId | null> =>
+    articleId(raw) ?? (POST_NUMBER.test(raw) ? lib.articleByNumber(raw) : null);
+  const ruleOut = (a: RuleAnswer) => ({
+    season: a.season,
+    number: a.number,
+    competition: a.competition,
+    manual: a.manual,
+    school: a.school,
+    team: a.team,
+    question: a.question,
+    answer: a.answer,
+    date: shanghaiDate(new Date(a.updatedAt)),
+    url: `${deps.appOrigin}/rules/${a.season}/${a.number}`,
+  });
 
   server.registerTool(
     "search_articles",
@@ -166,15 +203,14 @@ export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServ
           .array(z.enum(["content", "overview", "kb", "links", "images"]))
           .default(["content", "overview", "links"]),
         format: z.enum(["text", "markdown"]).default("text"),
-        max_chars: z.number().int().min(1).max(MAX_MAX_CHARS).default(DEFAULT_MAX_CHARS),
-        offset: z.number().int().min(0).default(0),
+        ...slicing,
       }),
       outputSchema: anyRecord,
       annotations: readOnly,
     },
     (i) =>
       guarded(async () => {
-        const id = idOf(i.id);
+        const id = await idOf(i.id);
         const article = id ? await lib.article(id) : null;
         if (!id || !article) return failure(`No article ${i.id}`);
         const want = new Set(i.include);
@@ -214,11 +250,7 @@ export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServ
             ...(im.alt ? { alt: im.alt } : {}),
           }));
         }
-        const slice = out.content as { nextOffset?: number; totalChars?: number } | undefined;
-        return structured(
-          out,
-          `${article.title}${slice?.nextOffset !== undefined ? ` (content continues at offset ${slice.nextOffset} of ${slice.totalChars})` : ""}`,
-        );
+        return structured(out, titled(article.title, out.content as Slice | undefined));
       }),
   );
 
@@ -234,7 +266,7 @@ export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServ
     },
     (i) =>
       guarded(async () => {
-        const id = idOf(i.id);
+        const id = await idOf(i.id);
         const ai = id ? await lib.ai(id) : null;
         if (!ai) return failure(`No article ${i.id}`);
         return structured(
@@ -263,7 +295,7 @@ export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServ
     },
     (i) =>
       guarded(async () => {
-        const id = idOf(i.id);
+        const id = await idOf(i.id);
         const ai = id ? await lib.ai(id) : null;
         if (!ai) return failure(`No article ${i.id}`);
         return structured(
@@ -399,6 +431,127 @@ export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServ
   );
 
   server.registerTool(
+    "search_rules",
+    {
+      title: "Search rules answers",
+      description:
+        "The organisers' answers to teams' rules questions, newest first. Every whitespace-separated term must occur in the question, answer, school or team.",
+      inputSchema: z.object({
+        query: z.string().min(1),
+        season: season.optional(),
+        limit: limit(50, 20),
+      }),
+      outputSchema: z.object({
+        answers: z.array(
+          z.object({
+            season: z.number(),
+            number: z.number(),
+            competition: z.string(),
+            manual: z.string(),
+            school: z.string(),
+            team: z.string(),
+            question: z.string(),
+            answer: z.string(),
+            date: z.string(),
+            url: z.string(),
+          }),
+        ),
+      }),
+      annotations: readOnly,
+    },
+    (i) =>
+      guarded(async () => {
+        const found = await lib.searchRules({ q: i.query, season: i.season, limit: i.limit });
+        return structured({ answers: found.map(ruleOut) }, `${found.length} answers`);
+      }),
+  );
+
+  server.registerTool(
+    "get_rule",
+    {
+      title: "Get rules answer",
+      description: "One rules answer by season and question number, with its attachments.",
+      inputSchema: z.object({ season, number: z.number().int().min(1).max(2_147_483_647) }),
+      outputSchema: anyRecord,
+      annotations: readOnly,
+    },
+    (i) =>
+      guarded(async () => {
+        const a = await lib.ruleAnswer(i.season, i.number);
+        if (!a) return failure(`No rules answer ${i.season}/${i.number}`);
+        return structured(
+          { ...ruleOut(a), questionFiles: a.questionFiles, answerFiles: a.answerFiles },
+          a.answer,
+        );
+      }),
+  );
+
+  server.registerTool(
+    "list_documents",
+    {
+      title: "List official documents",
+      description:
+        "Every page of the organisers' documents, such as rules manuals and announcements, with its place in their tree.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        documents: z.array(
+          z.object({ id: z.string(), title: z.string(), path: z.string(), updated: z.string() }),
+        ),
+      }),
+      annotations: readOnly,
+    },
+    () =>
+      guarded(async () => {
+        const catalog = await lib.resourceCatalog();
+        const walk = (nodes: readonly ResourceNode[], above: string): DocumentOut[] =>
+          nodes.flatMap((node) => {
+            const path = above ? `${above} / ${node.title}` : node.title;
+            const at = catalog.updatedAt[node.id];
+            const page = at
+              ? [{ id: node.id, title: node.title, path, updated: shanghaiDate(new Date(at)) }]
+              : [];
+            return [...page, ...walk(node.children, path)];
+          });
+        const documents = walk(catalog.tree, "");
+        return structured({ documents }, `${documents.length} documents`);
+      }),
+  );
+
+  server.registerTool(
+    "get_document",
+    {
+      title: "Get official document",
+      description:
+        "One official document as text (paged by characters), with its attachments. Manuals are often attached as PDF files.",
+      inputSchema: z.object({
+        id: z.string().describe("Document id from list_documents"),
+        ...slicing,
+      }),
+      outputSchema: anyRecord,
+      annotations: readOnly,
+    },
+    (i) =>
+      guarded(async () => {
+        const page = POST_NUMBER.test(i.id) ? await lib.resourcePage(i.id) : null;
+        if (!page) return failure(`No document ${i.id}`);
+        const path = `/wiki/20204847/${page.id}`;
+        const { bodyText } = extract("html", page.html, `https://bbs.robomaster.com${path}`);
+        const content = sliceContent(bodyText, i.offset, i.max_chars);
+        return structured(
+          {
+            id: page.id,
+            title: page.title,
+            updated: shanghaiDate(new Date(page.updatedAt)),
+            url: `${deps.appOrigin}${path}`,
+            content,
+            attachments: page.attachments,
+          },
+          titled(page.title, content),
+        );
+      }),
+  );
+
+  server.registerTool(
     "library_status",
     {
       title: "Library status",
@@ -428,9 +581,9 @@ export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServ
   );
 
   const notFound = (uri: URL) => new ResourceNotFoundError(uri.href);
-  const resolve = (variables: Record<string, string | string[]>): ArticleId | null => {
+  const resolve = async (variables: Record<string, string | string[]>) => {
     const raw = variables.id;
-    return typeof raw === "string" ? articleId(raw) : null;
+    return typeof raw === "string" ? idOf(raw) : null;
   };
 
   server.registerResource(
@@ -438,7 +591,7 @@ export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServ
     new ResourceTemplate("rm://articles/{id}", { list: undefined }),
     { title: "Article (markdown or text)", mimeType: "text/markdown" },
     async (uri, variables) => {
-      const id = resolve(variables);
+      const id = await resolve(variables);
       const content = id ? await lib.content(id, "markdown") : null;
       if (!content) throw notFound(uri);
       return {
@@ -457,7 +610,7 @@ export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServ
     new ResourceTemplate("rm://articles/{id}/overview", { list: undefined }),
     { title: "Article overview (JSON)", mimeType: "application/json" },
     async (uri, variables) => {
-      const id = resolve(variables);
+      const id = await resolve(variables);
       const ai = id ? await lib.ai(id) : null;
       if (!ai) throw notFound(uri);
       return {
@@ -476,7 +629,7 @@ export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServ
     new ResourceTemplate("rm://articles/{id}/kb", { list: undefined }),
     { title: "Article knowledge-base entry (JSON)", mimeType: "application/json" },
     async (uri, variables) => {
-      const id = resolve(variables);
+      const id = await resolve(variables);
       const ai = id ? await lib.ai(id) : null;
       if (!ai) throw notFound(uri);
       return {
@@ -493,6 +646,8 @@ export function createBbsServer(principal: Principal, deps: BbsMcpDeps): McpServ
 
   return server;
 }
+
+type DocumentOut = Record<"id" | "title" | "path" | "updated", string>;
 
 function structured(structuredContent: Record<string, unknown>, text: string): CallToolResult {
   return { content: [{ type: "text", text }], structuredContent };

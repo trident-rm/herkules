@@ -4,14 +4,18 @@ use crate::{
     feed::{FeedError, FeedQuery},
     kb::{EntityQuery, KbQuery, entity_key},
     library::{ContentFormat, Library, article_id},
+    resources, rules,
     search::SearchError,
 };
 use axum::http::request::Parts;
 use rmcp::{RoleServer, ServerHandler, model::*, service::RequestContext};
 use serde_json::{Value, json};
+/// Kept equal to `INSTRUCTIONS` in `src/mcp/server.ts`.
+const INSTRUCTIONS: &str = "RM 文库 mirrors the RoboMaster developer forum in Chinese: community articles with tags, links and images (some with model-written overviews and knowledge-base entries), the organisers' official documents, and their answers to teams' rules questions. For a rules question, search the rules answers and read the rules manual among the documents. Search is substring-based; prefer specific Chinese terms or part numbers. Every tool is read-only.";
 #[derive(Clone)]
 pub struct Mcp {
     pub library: Library,
+    pub app_origin: std::sync::Arc<str>,
 }
 fn protocol_error() -> ErrorData {
     ErrorData::internal_error("internal error", None)
@@ -101,6 +105,25 @@ fn slice(body: &str, offset: usize, max: usize) -> Value {
     }
     out
 }
+/// Every page under `nodes`, with the titles above it.
+fn documents(
+    nodes: &[resources::Node],
+    path: &str,
+    updated_at: &std::collections::BTreeMap<String, String>,
+    out: &mut Vec<Value>,
+) {
+    for node in nodes {
+        let path = if path.is_empty() {
+            node.title.clone()
+        } else {
+            format!("{path} / {}", node.title)
+        };
+        if let Some(at) = updated_at.get(&node.id) {
+            out.push(json!({"id":node.id,"title":node.title,"path":path,"updated":date(at)}));
+        }
+        documents(&node.children, &path, updated_at, out);
+    }
+}
 fn tools() -> Vec<Tool> {
     serde_json::from_str(include_str!("mcp-tools.json")).unwrap()
 }
@@ -167,6 +190,19 @@ fn feed_query(v: &Value) -> FeedQuery {
     }
 }
 impl Mcp {
+    /// The archive id behind either kind of article id.
+    async fn article_ref(&self, raw: &str) -> Result<Option<String>, ErrorData> {
+        match article_id(raw) {
+            Some(id) => Ok(Some(id)),
+            None if resources::valid_id(raw) => {
+                self.library.article_by_number(raw).await.map_err(db_error)
+            }
+            None => Ok(None),
+        }
+    }
+    fn rule(&self, a: &rules::Answer) -> Value {
+        json!({"season":a.season,"number":a.number,"competition":a.competition,"manual":a.manual,"school":a.school,"team":a.team,"question":a.question,"answer":a.answer,"date":date(&crate::library::iso(a.updated_at)),"url":format!("{}/rules/{}/{}",self.app_origin,a.season,a.number)})
+    }
     async fn tool(&self, name: &str, v: Value, p: &Principal) -> Result<CallToolResult, ErrorData> {
         let lib = &self.library;
         match name {
@@ -215,7 +251,7 @@ impl Mcp {
             }
             "get_article" => {
                 let raw = v["id"].as_str().unwrap();
-                let Some(id) = article_id(raw) else {
+                let Some(id) = self.article_ref(raw).await? else {
                     return Ok(failure(format!("No article {raw}")));
                 };
                 let Some(article) = lib.article(&id).await.map_err(db_error)? else {
@@ -294,7 +330,7 @@ impl Mcp {
             }
             "get_overview" | "get_kb" => {
                 let raw = v["id"].as_str().unwrap();
-                let Some(id) = article_id(raw) else {
+                let Some(id) = self.article_ref(raw).await? else {
                     return Ok(failure(format!("No article {raw}")));
                 };
                 let Some(ai) = lib.ai(&id).await.map_err(db_error)? else {
@@ -410,13 +446,74 @@ if v["compact"]==false{out["kb"]=a["kb"].clone()}out}).collect::<Vec<_>>()});
                     text,
                 ))
             }
+            "search_rules" => {
+                let season = v["season"].as_i64().map(|n| n as i32);
+                let limit = v["limit"].as_i64().unwrap();
+                let found = rules::search(lib.pool(), v["query"].as_str().unwrap(), season, limit)
+                    .await
+                    .map_err(db_error)?;
+                Ok(result(
+                    json!({"answers":found.iter().map(|a| self.rule(a)).collect::<Vec<_>>()}),
+                    format!("{} answers", found.len()),
+                ))
+            }
+            "get_rule" => {
+                let (season, number) =
+                    (v["season"].as_i64().unwrap(), v["number"].as_i64().unwrap());
+                let Some(detail) = rules::answer(lib.pool(), season as i32, number as i32)
+                    .await
+                    .map_err(db_error)?
+                else {
+                    return Ok(failure(format!("No rules answer {season}/{number}")));
+                };
+                let mut out = self.rule(&detail.text);
+                out["questionFiles"] = json!(detail.question_files);
+                out["answerFiles"] = json!(detail.answer_files);
+                Ok(result(out, detail.text.answer))
+            }
+            "list_documents" => {
+                let catalog = resources::catalog(lib.pool()).await.map_err(db_error)?;
+                let mut out = Vec::new();
+                documents(&catalog.tree, "", &catalog.updated_at, &mut out);
+                let text = format!("{} documents", out.len());
+                Ok(result(json!({ "documents": out }), text))
+            }
+            "get_document" => {
+                let id = v["id"].as_str().unwrap();
+                let page = match resources::valid_id(id) {
+                    true => resources::page(lib.pool(), id).await.map_err(db_error)?,
+                    false => None,
+                };
+                let Some(page) = page else {
+                    return Ok(failure(format!("No document {id}")));
+                };
+                let path = format!("/wiki/20204847/{id}");
+                let base = format!("https://bbs.robomaster.com{path}");
+                let body = crate::crawl::content::extract("html", &page.html, &base).body_text;
+                let content = slice(
+                    &body,
+                    v["offset"].as_u64().unwrap() as usize,
+                    v["max_chars"].as_u64().unwrap() as usize,
+                );
+                let text = match content["nextOffset"].as_u64() {
+                    Some(offset) => format!(
+                        "{} (content continues at offset {offset} of {})",
+                        page.title, content["totalChars"]
+                    ),
+                    None => page.title.clone(),
+                };
+                Ok(result(
+                    json!({"id":id,"title":page.title,"updated":date(&crate::library::iso(page.updated_at)),"url":format!("{}{path}",self.app_origin),"content":content,"attachments":page.attachments}),
+                    text,
+                ))
+            }
             _ => Err(ErrorData::invalid_params("unknown tool", None)),
         }
     }
 }
 impl ServerHandler for Mcp {
     fn get_info(&self) -> ServerConfig {
-        serde_json::from_value(json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{},"resources":{}},"serverInfo":{"name":"rm-wenku","version":"2.0.0"},"instructions":"RM 文库: the RoboMaster developer-forum archive — ~900 Chinese articles with tags, links and images, plus model-written overviews and knowledge-base entries for ~105 of them. Search is substring-based; prefer specific Chinese terms or part numbers. Every tool is read-only."})).unwrap()
+        serde_json::from_value(json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{},"resources":{}},"serverInfo":{"name":"rm-wenku","version":"2.0.0"},"instructions":crate::mcp::INSTRUCTIONS})).unwrap()
     }
     async fn list_tools(
         &self,
@@ -467,7 +564,7 @@ impl ServerHandler for Mcp {
             return Err(missing());
         }
         let parts: Vec<_> = u.path().trim_start_matches('/').split('/').collect();
-        let id = article_id(parts[0]).ok_or_else(missing)?;
+        let id = self.article_ref(parts[0]).await?.ok_or_else(missing)?;
         let (mime, text) = match parts.as_slice() {
             [_] => {
                 let c = self

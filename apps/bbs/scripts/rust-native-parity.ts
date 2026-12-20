@@ -22,14 +22,16 @@ import { ID } from "../tests/seed.ts";
 import type { BbsDb } from "../src/db/index.ts";
 import { sql, eq } from "drizzle-orm";
 import { withRustReads } from "../src/library/rust.ts";
-import { entityKey } from "../src/library/types.ts";
-import { articles } from "../src/db/schema.ts";
+import { entityKey, type ArticleId } from "../src/library/types.ts";
+import { articles, resourceCatalog, resourcePages } from "../src/db/schema.ts";
+import { createTokens } from "../src/tokens.ts";
 
 export async function nativeParity(databaseUrl: string, library: Library, db: BbsDb, root: string) {
   const appOrigin = "https://bbs.example";
   const clientSecret = "native-test-secret-".padEnd(48, "x");
   const cookieSecret = "native-cookie-".padEnd(48, "x");
   let offline = false;
+  let disabled = "";
   let jwksCalls = 0;
   let fake: Awaited<ReturnType<typeof createFakeIssuer>>;
   const issuerServer = serve({
@@ -38,6 +40,11 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
     fetch: async (request) => {
       if (offline) return new Response("offline", { status: 503 });
       if (new URL(request.url).pathname === "/auth/jwks") jwksCalls++;
+      if (new URL(request.url).pathname === "/auth/internal/bbs-membership") {
+        assert.equal(request.headers.get("authorization"), `Bearer ${clientSecret}`);
+        const { ids } = (await request.json()) as { ids: string[] };
+        return Response.json({ users: ids.map((id) => ({ id, enabled: id !== disabled })) });
+      }
       if (new URL(request.url).pathname.startsWith("/auth/api/users/"))
         return Response.json({
           id: "native-user",
@@ -80,6 +87,13 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
     oauth: honoOAuth(oauth, {
       onLoginFailure: (f, c) =>
         c.redirect(`/account?login_error=${encodeURIComponent(f.error)}`, 303),
+    }),
+    auth: verifier,
+    tokens: createTokens({
+      db,
+      membershipUrl: `${issuer}/internal/bbs-membership`,
+      secret: clientSecret,
+      fetch: outbound,
     }),
     mcp: mcpResource({ issuer, resource: mcp, jwksUrl: `${issuer}/jwks`, fetch: outbound }),
     userInfo: createUserInfo({ baseUrl: publicOrigin }),
@@ -243,7 +257,7 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
         return viaProxy(input, { ...init, headers });
       });
       try {
-        assert.equal((await sdk.listTools()).tools.length, 10);
+        assert.equal((await sdk.listTools()).tools.length, 14);
         checks++;
       } finally {
         await sdk.close();
@@ -329,8 +343,145 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
       assert.equal(response.status, status, `MCP origin ${browserOrigin}`);
       checks++;
     }
-    const rustClient = await connect(`${origin}/mcp/bbs`, mcpToken, fetch);
-    const nodeClient = await connect(mcp, mcpToken, nodeFetch);
+
+    // API tokens and /api/v1: either server honours what the other created.
+    const nodeRequest = (path: string, init?: RequestInit) => node.app.request(path, init);
+    const servers = [rustRequest, nodeRequest];
+    const same = async (path: string, init?: RequestInit) => {
+      const [a, b] = await Promise.all([rustRequest(path, init), nodeRequest(path, init)]);
+      const at = `${init?.method ?? "GET"} ${path}`;
+      assert.equal(a.status, b.status, at);
+      for (const name of ["www-authenticate", "content-type", "x-content-format"])
+        assert.equal(a.headers.get(name), b.headers.get(name), `${at} ${name}`);
+      assert.deepEqual(await a.text().then(body), await b.text().then(body), at);
+      checks++;
+      return a.status;
+    };
+    const { cookie: session } = await fake.signIn(node.app, { subject: "native-user" });
+    const post = (value: string, headers: Record<string, string> = { cookie: session }) => ({
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: value,
+    });
+    const secrets: string[] = [];
+    for (const request of servers) {
+      const made = await request("/api/tokens", post('{"name":" laptop "}'));
+      assert.equal(made.status, 201);
+      const answer = (await made.json()) as { token: Record<string, unknown>; secret: string };
+      assert.deepEqual(Object.keys(answer.token).sort(), [
+        "createdAt",
+        "id",
+        "lastUsedAt",
+        "name",
+        "prefix",
+      ]);
+      assert.equal(answer.token.name, "laptop");
+      assert.equal(answer.token.prefix, answer.secret.slice(0, 10));
+      secrets.push(answer.secret);
+      checks++;
+    }
+    assert.equal(await same("/api/tokens", { headers: { cookie: session } }), 200);
+    assert.equal(await same("/api/tokens"), 401);
+    assert.equal(await same("/api/tokens", post('{"name":"x"}', {})), 401);
+    for (const credential of [token, secrets[0]!, "junk"]) {
+      const headers = { cookie: session, authorization: `Bearer ${credential}` };
+      assert.equal(await same("/api/tokens", { headers }), 401);
+      assert.equal(await same("/api/tokens", post('{"name":"x"}', headers)), 401);
+    }
+    for (const bad of ['{"name":" "}', `{"name":"${"x".repeat(81)}"}`, '{"name":"a\\nb"}', "{}"]) {
+      assert.equal(await same("/api/tokens", post(bad)), 400);
+    }
+    for (const request of servers) {
+      assert.equal((await request("/api/tokens", post("{"))).status, 400);
+      checks++;
+    }
+    const v1 = [
+      "/articles?limit=2",
+      `/articles/${ID.A}`,
+      `/articles/${ID.A}/content?format=markdown`,
+      `/articles/${ID.A}/ai`,
+      `/articles/${ID.PENDING}`,
+      "/search?q=PID&limit=2",
+      "/tags",
+      "/kb/browse?domain=控制",
+      "/kb/entities?limit=2",
+      "/kb/entities/PID",
+      "/resources",
+      "/resources/1",
+      "/rules",
+      "/rules/2027",
+      "/rules/2027/3",
+      "/rules/2027/99",
+      "/article-index",
+      "/viewer",
+      "/me",
+      "/tokens",
+      "/nothing",
+    ];
+    for (const path of v1) {
+      for (const secret of secrets) {
+        await same(`/api/v1${path}`, { headers: { authorization: `Bearer ${secret}` } });
+      }
+    }
+    for (const headers of [
+      {},
+      { cookie: session },
+      { authorization: `Bearer ${token}` },
+      { authorization: `Bearer ${mcpToken}` },
+      { authorization: `Bearer rmw_${"x".repeat(43)}` },
+      { authorization: `bearer ${secrets[0]}` },
+    ]) {
+      await same("/api/v1/tags", { headers });
+      await same("/api/v1/nothing", { headers });
+    }
+    for (const request of servers) {
+      const { cookie } = await fake.signIn(node.app, { subject: "leaver" });
+      const made = await request("/api/tokens", post('{"name":"old"}', { cookie }));
+      const { secret } = (await made.json()) as { secret: string };
+      const headers = { authorization: `Bearer ${secret}` };
+      disabled = "leaver";
+      assert.equal((await request("/api/v1/tags", { headers })).status, 401, "disabled member");
+      disabled = "";
+      checks++;
+    }
+    {
+      const { cookie } = await fake.signIn(node.app, { subject: "unseen" });
+      const made = await nodeRequest("/api/tokens", post('{"name":"x"}', { cookie }));
+      const { secret } = (await made.json()) as { secret: string };
+      offline = true;
+      assert.equal(
+        await same("/api/v1/tags", { headers: { authorization: `Bearer ${secret}` } }),
+        503,
+      );
+      const call = (url: string, via: typeof fetch) => legacyCall(url, secret, via, "tools/list");
+      const a = await call(`${origin}/mcp/bbs`, fetch);
+      const b = await call(mcp, nodeFetch);
+      offline = false;
+      assert.equal(a.status, 503);
+      assert.equal(b.status, 503);
+      assert.deepEqual(await a.json(), await b.json());
+      checks++;
+    }
+
+    const at = new Date("2026-10-01T17:00:00Z");
+    const tree = [
+      { id: "1", title: "规则手册", children: [{ id: "2", title: "V1.0", children: [] }] },
+    ];
+    const [catalogBefore] = await db.select().from(resourceCatalog);
+    await db
+      .insert(resourceCatalog)
+      .values({ id: 1, tree, syncedAt: at })
+      .onConflictDoUpdate({ target: resourceCatalog.id, set: { tree } });
+    await db.insert(resourcePages).values({
+      id: "2",
+      title: "V1.0",
+      html: "<h1>比赛规则</h1><p>机器人<b>重量</b>上限🤖</p><ul><li>一</li><li>二</li></ul>",
+      attachments: [{ name: "规则手册.pdf", url: "https://cdn.example/1.pdf" }],
+      updatedAt: at,
+    });
+    // An API token opens the MCP server as well as an OAuth token does.
+    const rustClient = await connect(`${origin}/mcp/bbs`, secrets[1], fetch);
+    const nodeClient = await connect(mcp, secrets[0], nodeFetch);
     try {
       assert.deepEqual(await rustClient.listTools(), await nodeClient.listTools());
       checks++;
@@ -341,6 +492,7 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
       checks++;
       assert.deepEqual(await rustClient.listResources(), await nodeClient.listResources());
       checks++;
+      const number = (await library.article(ID.A as ArticleId))!.sourceArticleId;
       const calls = [
         { name: "search_articles", arguments: { query: " " } },
         { name: "search_articles", arguments: { query: "x".repeat(201) } },
@@ -373,6 +525,21 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
         { name: "get_entity", arguments: { name: "missing" } },
         { name: "list_tags", arguments: {} },
         { name: "library_status", arguments: {} },
+        { name: "get_article", arguments: { id: number } },
+        { name: "get_kb", arguments: { id: number } },
+        { name: "get_article", arguments: { id: "999999999" } },
+        { name: "search_rules", arguments: { query: "尺寸" } },
+        { name: "search_rules", arguments: { query: "尺寸 复旦", season: 2026, limit: 1 } },
+        { name: "search_rules", arguments: { query: "ｕｎｉｖｅｒｓｉｔｙ" } },
+        { name: "search_rules", arguments: { query: "%" } },
+        { name: "search_rules", arguments: { query: " " } },
+        { name: "get_rule", arguments: { season: 2027, number: 3 } },
+        { name: "get_rule", arguments: { season: 2027, number: 99 } },
+        { name: "list_documents", arguments: {} },
+        { name: "get_document", arguments: { id: "2" } },
+        { name: "get_document", arguments: { id: "2", max_chars: 6, offset: 3 } },
+        { name: "get_document", arguments: { id: "404" } },
+        { name: "get_document", arguments: { id: "x" } },
       ];
       for (const call of calls) {
         assert.deepEqual(
@@ -384,6 +551,7 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
       }
       for (const uri of [
         `rm://articles/${ID.A}`,
+        `rm://articles/${number}`,
         `rm://articles/${ID.A}/overview`,
         `rm://articles/${ID.A}/kb`,
       ]) {
@@ -402,6 +570,8 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
       for (const call of [
         { name: "list_articles", arguments: { limit: 0 } },
         { name: "get_article", arguments: {} },
+        { name: "search_rules", arguments: { query: "x", season: 0 } },
+        { name: "get_rule", arguments: { season: 2027 } },
         { name: "get_article", arguments: { id: ID.A, include: ["bad"] } },
       ]) {
         await assert.rejects(() => rustClient.callTool(call));
@@ -410,6 +580,9 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
     } finally {
       await rustClient.close();
       await nodeClient.close();
+      await db.delete(resourcePages).where(eq(resourcePages.id, "2"));
+      await db.delete(resourceCatalog);
+      if (catalogBefore) await db.insert(resourceCatalog).values(catalogBefore);
     }
     assert.ok(jwksCalls <= 3, `JWKS cached, got ${jwksCalls}`);
     checks++;
@@ -568,6 +741,15 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
     if (child.exitCode === null) await once(child, "exit");
     await node.close();
     await new Promise<void>((done) => issuerServer.close(() => done()));
+  }
+}
+
+/** JSON where the body is JSON, so that key order does not matter. */
+function body(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
   }
 }
 

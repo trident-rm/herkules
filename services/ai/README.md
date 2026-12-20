@@ -208,6 +208,6 @@ Set `AI_PORTAL_ORIGIN`, `AI_CLIENT_SECRET` and `AI_SYNC_SECRET` in the auth serv
 - `src/backends.rs`: backend set, health and load checks, selection
 - `src/cloudflare.rs`: tunnel, ingress and DNS calls with their ownership checks
 - `src/portal.rs`: portal routes, OAuth session and admin actions
-- `src/membership.rs`, `src/keys.rs`, `src/levels.rs`, `src/db.rs`, `src/config.rs`
+- `src/levels.rs`, `src/db.rs`, `src/config.rs`
 - `migrations/`: the schema
 - `web/`: the portal SPA

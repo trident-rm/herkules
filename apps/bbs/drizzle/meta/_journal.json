@@ -50,6 +50,13 @@
       "when": 1797754285990,
       "tag": "0006_rule_answers",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797761779142,
+      "tag": "0007_api_tokens",
+      "breakpoints": true
     }
   ]
 }

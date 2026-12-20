@@ -37,6 +37,7 @@ import { runImportCli } from "./import/cli.ts";
 import { createLibrary } from "./library/index.ts";
 import { withRustReads } from "./library/rust.ts";
 import { createSpaHandler } from "./spa/static.ts";
+import { createTokens } from "./tokens.ts";
 import { createUserInfo } from "@herkules/auth-middleware/userinfo";
 
 export interface ServiceDeps {
@@ -110,9 +111,18 @@ export async function createService(deps: ServiceDeps = {}) {
     appOrigin: config.appOrigin,
   });
 
+  const tokens = createTokens({
+    db,
+    membershipUrl: `${config.authInternal}/auth/internal/bbs-membership`,
+    secret: config.clientSecret,
+    fetch: deps.fetch,
+  });
+
   const { app, close } = createApp({
     library,
     oauth,
+    auth: api,
+    tokens,
     mcp,
     userInfo,
     spa,

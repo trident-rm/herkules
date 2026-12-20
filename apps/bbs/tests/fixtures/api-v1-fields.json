@@ -1,0 +1,407 @@
+{
+  "/articles": {
+    "items": [
+      {
+        "id": "string",
+        "sourceArticleId": "string",
+        "url": "string",
+        "title": "string",
+        "titleParts": {
+          "season": "string",
+          "team": "null",
+          "labels": ["string"],
+          "topic": "string"
+        },
+        "author": "string",
+        "publishedAt": "string",
+        "discoveredAt": "string",
+        "fetchedAt": "string",
+        "isPinned": "boolean",
+        "tags": ["string"],
+        "introduction": "string",
+        "excerpt": "string",
+        "bodyChars": "number",
+        "linkCount": "number",
+        "imageCount": "number",
+        "cover": "string",
+        "tldr": "string"
+      }
+    ],
+    "nextCursor": "null"
+  },
+  "/articles/01J0000000000000000000000A": {
+    "id": "string",
+    "sourceArticleId": "string",
+    "url": "string",
+    "title": "string",
+    "titleParts": {
+      "season": "string",
+      "team": "null",
+      "labels": ["string"],
+      "topic": "string"
+    },
+    "author": "string",
+    "publishedAt": "string",
+    "discoveredAt": "string",
+    "fetchedAt": "string",
+    "isPinned": "boolean",
+    "tags": ["string"],
+    "introduction": "string",
+    "excerpt": "string",
+    "bodyChars": "number",
+    "linkCount": "number",
+    "imageCount": "number",
+    "cover": "string",
+    "tldr": "string",
+    "contentFormat": "string",
+    "contentHtml": "string",
+    "bodyText": "string",
+    "links": [
+      {
+        "url": "string",
+        "kind": "string",
+        "label": "string",
+        "articleId": "string",
+        "position": "number"
+      }
+    ],
+    "images": [
+      {
+        "id": "string",
+        "url": "string",
+        "alt": "string",
+        "position": "number"
+      }
+    ]
+  },
+  "/articles/01J0000000000000000000000A/ai": {
+    "articleId": "string",
+    "status": "string",
+    "overview": {
+      "genre": "string",
+      "tldr": "string",
+      "summary": "string",
+      "keyPoints": ["string"],
+      "appliesWhen": "null",
+      "package": [],
+      "maturity": {
+        "status": "string",
+        "evidence": "null"
+      },
+      "caveats": [],
+      "readingGuide": "null",
+      "extras": {
+        "quickStart": [],
+        "portingChecklist": [],
+        "compat": [],
+        "lessons": [],
+        "thesis": "null",
+        "arguments": [],
+        "actions": []
+      },
+      "faq": [
+        {
+          "question": "string",
+          "answer": "string",
+          "source": "null"
+        }
+      ]
+    },
+    "kb": {
+      "domain": ["string"],
+      "robotTypes": ["string"],
+      "problem": "string",
+      "approach": "string",
+      "components": [
+        {
+          "name": "string",
+          "kind": "string",
+          "spec": "null",
+          "role": "string",
+          "source": "null"
+        }
+      ],
+      "parameters": [],
+      "interfaces": [],
+      "toolchain": [],
+      "designDecisions": [],
+      "pitfalls": ["string"],
+      "cost": "null",
+      "references": [],
+      "entities": ["string"],
+      "claims": [],
+      "openQuestions": [],
+      "searchKeywords": ["string"]
+    },
+    "images": [
+      {
+        "index": "number",
+        "kind": "string",
+        "caption": "string",
+        "textInImage": "null",
+        "facts": []
+      }
+    ],
+    "model": "string",
+    "generatedAt": "string",
+    "error": "null"
+  },
+  "/search?q=PID": {
+    "items": [
+      {
+        "id": "string",
+        "sourceArticleId": "string",
+        "url": "string",
+        "title": "string",
+        "titleParts": {
+          "season": "null",
+          "team": "null",
+          "labels": [],
+          "topic": "string"
+        },
+        "author": "string",
+        "publishedAt": "null",
+        "discoveredAt": "string",
+        "fetchedAt": "string",
+        "isPinned": "boolean",
+        "tags": ["string"],
+        "introduction": "string",
+        "excerpt": "string",
+        "bodyChars": "number",
+        "linkCount": "number",
+        "imageCount": "number",
+        "cover": "string",
+        "tldr": "null",
+        "score": "number",
+        "snippet": [
+          {
+            "text": "string",
+            "hit": "boolean"
+          }
+        ]
+      }
+    ],
+    "nextCursor": "null",
+    "terms": ["string"]
+  },
+  "/tags": {
+    "items": [
+      {
+        "name": "string",
+        "count": "number"
+      }
+    ],
+    "groups": [
+      {
+        "name": "string",
+        "count": "number"
+      }
+    ],
+    "total": "number"
+  },
+  "/kb/browse": {
+    "total": "number",
+    "domains": [
+      {
+        "name": "string",
+        "count": "number"
+      }
+    ],
+    "robotTypes": [
+      {
+        "name": "string",
+        "count": "number"
+      }
+    ],
+    "genres": [
+      {
+        "name": "string",
+        "count": "number"
+      }
+    ],
+    "cards": [
+      {
+        "articleId": "string",
+        "title": "string",
+        "author": "string",
+        "publishedAt": "string",
+        "tldr": "string",
+        "genre": "string",
+        "maturity": "string",
+        "problem": "string",
+        "domain": ["string"],
+        "robotTypes": ["string"],
+        "entities": ["string"],
+        "pitfalls": ["string"]
+      }
+    ]
+  },
+  "/kb/entities": {
+    "items": [
+      {
+        "key": "string",
+        "name": "string",
+        "articleCount": "number"
+      }
+    ]
+  },
+  "/kb/entities/HPM5361": {
+    "entity": {
+      "key": "string",
+      "name": "string",
+      "articleCount": "number"
+    },
+    "articles": [
+      {
+        "articleId": "string",
+        "title": "string",
+        "author": "string",
+        "publishedAt": "string",
+        "tldr": "string",
+        "kb": {
+          "domain": ["string"],
+          "robotTypes": ["string"],
+          "problem": "string",
+          "approach": "string",
+          "components": [
+            {
+              "name": "string",
+              "kind": "string",
+              "spec": "null",
+              "role": "string",
+              "source": "null"
+            }
+          ],
+          "parameters": [],
+          "interfaces": [],
+          "toolchain": [],
+          "designDecisions": [],
+          "pitfalls": ["string"],
+          "cost": "null",
+          "references": [],
+          "entities": ["string"],
+          "claims": [],
+          "openQuestions": [],
+          "searchKeywords": ["string"]
+        }
+      }
+    ]
+  },
+  "/resources": {
+    "tree": [
+      {
+        "id": "string",
+        "title": "string",
+        "children": [
+          {
+            "id": "string",
+            "title": "string",
+            "children": []
+          }
+        ]
+      }
+    ],
+    "syncedAt": "null",
+    "updatedAt": {
+      "2": "string"
+    }
+  },
+  "/resources/2": {
+    "id": "string",
+    "title": "string",
+    "html": "string",
+    "attachments": [
+      {
+        "name": "string",
+        "url": "string"
+      }
+    ],
+    "updatedAt": "string"
+  },
+  "/rules": {
+    "seasons": [
+      {
+        "season": "number",
+        "url": "string",
+        "syncedAt": "string",
+        "count": "number"
+      }
+    ],
+    "latest": [
+      {
+        "id": "number",
+        "season": "number",
+        "number": "number",
+        "competition": "string",
+        "manual": "string",
+        "school": "string",
+        "team": "string",
+        "question": "string",
+        "answer": "string",
+        "updatedAt": "string"
+      }
+    ]
+  },
+  "/rules/2027": [
+    {
+      "id": "number",
+      "season": "number",
+      "number": "number",
+      "competition": "string",
+      "manual": "string",
+      "school": "string",
+      "team": "string",
+      "question": "string",
+      "answer": "string",
+      "updatedAt": "string"
+    }
+  ],
+  "/rules/2027/12": {
+    "id": "number",
+    "season": "number",
+    "number": "number",
+    "competition": "string",
+    "manual": "string",
+    "school": "string",
+    "team": "string",
+    "question": "string",
+    "answer": "string",
+    "updatedAt": "string",
+    "questionFiles": [],
+    "answerFiles": [
+      {
+        "name": "string",
+        "url": "string"
+      }
+    ]
+  },
+  "/status": {
+    "site": {
+      "name": "string",
+      "url": "string"
+    },
+    "articles": {
+      "total": "number",
+      "fetched": "number",
+      "skipped": "number",
+      "tags": "number",
+      "images": "number",
+      "links": "number"
+    },
+    "ai": {
+      "ready": "number",
+      "missing": "number",
+      "entities": "number"
+    },
+    "crawler": {
+      "lastCheckedAt": "string",
+      "lastCheckedAgeSeconds": "number",
+      "backfillCompletedAt": "null"
+    },
+    "bot": {
+      "lastReconciledAt": "null",
+      "lastReconciledAgeSeconds": "null"
+    },
+    "importedAt": "string"
+  }
+}

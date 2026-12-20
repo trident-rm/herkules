@@ -1,9 +1,11 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
+use herkules_auth::membership::Membership;
 use herkules_bbs::{
     config::Config,
     http::{AppState, router},
     library::Library,
+    tokens::Tokens,
 };
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -83,13 +85,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query("SELECT id, content_html FROM articles LIMIT 0")
         .execute(&pool)
         .await?;
+    let membership = match &config.auth {
+        Some(auth) => Some(Membership::new(
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
+            format!("{}/auth/internal/bbs-membership", auth.internal_origin),
+            auth.client_secret.clone(),
+        )),
+        None => None,
+    };
     let auth = config
         .auth
         .map(herkules_bbs::session::Auth::new)
         .transpose()?
-        .map(std::sync::Arc::new);
-    // Keep corpus reads read-only. Native REST has one narrowly scoped write:
-    // the existing idempotent stale-article refresh request.
+        .map(Arc::new);
+    // Keep corpus reads read-only. Native REST writes only the idempotent stale-article refresh
+    // request and members' API tokens.
     let refresh_pool = if auth.is_some() {
         Some(
             PgPoolOptions::new()
@@ -115,6 +127,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         auth,
         refresh_pool: refresh_pool.clone(),
         image_dir: config.image_dir.map(Into::into),
+        tokens: refresh_pool
+            .clone()
+            .zip(membership)
+            .map(|(pool, membership)| Arc::new(Tokens { pool, membership })),
     });
     if let Some(web_dir) = config.web_dir {
         app = app.fallback_service(herkules_bbs::web::router(

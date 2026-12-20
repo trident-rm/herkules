@@ -54,6 +54,16 @@ export const contentQuery = z.object({
 /** An archive ULID, or the forum's own post number. */
 export const articleIdParam = z.string().regex(/^(?:[0-9A-HJKMNP-TV-Z]{26}|[1-9]\d{0,18})$/i);
 
+export const newTokenBody = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^\P{Cc}*$/u),
+});
+export const tokenParam = z.object({ id: z.uuid() });
+
 /** Our two stored sizes of an article image. */
 export const imageParam = z.object({
   id: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/i),

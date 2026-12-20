@@ -1,11 +1,12 @@
 /**
- * The MCP surface over the fake library: ten read-only tools, the rm://
+ * The MCP surface over the fake library: the read-only tools, the rm://
  * resources, and the audience/anonymous 401s the middleware renders before a
  * server is ever built.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
+  APP_ORIGIN,
   FAKE,
   MCP_RESOURCE,
   ORIGIN,
@@ -41,21 +42,25 @@ describe("mcp", () => {
     }
   });
 
-  it("lists exactly the ten read-only tools", async () => {
+  it("lists exactly the read-only tools", async () => {
     const client = await connect(MCP_RESOURCE, await t.token(), fetch);
     try {
       const { tools } = await client.listTools();
       expect(tools.map((x) => x.name).sort()).toEqual([
         "get_article",
+        "get_document",
         "get_entity",
         "get_kb",
         "get_overview",
+        "get_rule",
         "library_status",
         "list_articles",
+        "list_documents",
         "list_entities",
         "list_tags",
         "search_articles",
         "search_kb",
+        "search_rules",
       ]);
       expect(tools.every((x) => x.annotations?.readOnlyHint === true)).toBe(true);
     } finally {
@@ -115,6 +120,43 @@ describe("mcp", () => {
         arguments: { id: FAKE.unknownId },
       });
       expect(miss.isError).toBe(true);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("rules answers and official documents link to our pages", async () => {
+    const client = await connect(MCP_RESOURCE, await t.token(), fetch);
+    const call = (name: string, args: Record<string, unknown> = {}) =>
+      client.callTool({ name, arguments: args });
+    try {
+      const answer = {
+        season: 2027,
+        number: 12,
+        answer: "以规则手册为准。",
+        date: "2026-11-02",
+        url: `${APP_ORIGIN}/rules/2027/12`,
+      };
+      expect((await call("search_rules", { query: "重量" })).structuredContent).toMatchObject({
+        answers: [answer],
+      });
+      expect(
+        (await call("get_rule", { season: 2027, number: 12 })).structuredContent,
+      ).toMatchObject({ ...answer, questionFiles: [], answerFiles: [{ name: "图.png" }] });
+      expect((await call("get_rule", { season: 2027, number: 13 })).isError).toBe(true);
+      expect((await call("list_documents")).structuredContent).toEqual({
+        documents: [{ id: "2", title: "V1.0", path: "规则手册 / V1.0", updated: "2026-10-02" }],
+      });
+      const page = await call("get_document", { id: "2", max_chars: 4 });
+      expect(page.structuredContent).toMatchObject({
+        title: "V1.0",
+        url: `${APP_ORIGIN}/wiki/20204847/2`,
+        content: { text: "比赛规则", nextOffset: 4 },
+        attachments: [{ name: "规则手册.pdf" }],
+      });
+      expect((await call("get_document", { id: "nope" })).isError).toBe(true);
+      const byNumber = await call("get_article", { id: FAKE.number, include: [] });
+      expect(byNumber.structuredContent).toMatchObject({ id: FAKE.id });
     } finally {
       await client.close();
     }

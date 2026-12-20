@@ -65,6 +65,8 @@ import type {
   TagIndex,
 } from "../src/library/index.ts";
 import { QueryError } from "../src/library/index.ts";
+import type { RuleAnswer } from "../src/library/rules.ts";
+import type { Tokens } from "../src/tokens.ts";
 import { createService } from "../src/main.ts";
 import { createSpaHandler } from "../src/spa/static.ts";
 
@@ -276,6 +278,19 @@ const status: LibraryStatus = {
   importedAt: new Date("2026-03-08T00:00:00.000Z"),
 };
 
+const rule: RuleAnswer = {
+  id: 9,
+  season: 2027,
+  number: 12,
+  competition: "超级对抗赛",
+  manual: "比赛规则手册",
+  school: "某大学",
+  team: "某战队",
+  question: "步兵重量上限是多少？",
+  answer: "以规则手册为准。",
+  updatedAt: "2026-11-01T17:00:00.000Z",
+};
+
 const headOf = (path: string, title: string, type: HeadMeta["type"]): HeadMeta => ({
   title,
   description: "  简介：全国产   方案  ",
@@ -387,23 +402,64 @@ export function fakeLibrary(): Library & { readonly calls: string[] } {
       ),
     status: async () => note("status", status),
     resourceCatalog: async () =>
-      note("resourceCatalog", { tree: [], syncedAt: null, updatedAt: {} }),
-    resourcePage: async () => note("resourcePage", null),
+      note("resourceCatalog", {
+        tree: [
+          { id: "1", title: "规则手册", children: [{ id: "2", title: "V1.0", children: [] }] },
+        ],
+        syncedAt: null,
+        updatedAt: { "2": "2026-10-01T17:00:00.000Z" },
+      }),
+    resourcePage: async (id) =>
+      note(
+        "resourcePage",
+        id === "2"
+          ? {
+              id,
+              title: "V1.0",
+              html: "<h1>比赛规则</h1><p>机器人重量上限</p>",
+              attachments: [{ name: "规则手册.pdf", url: "https://cdn.example/1.pdf" }],
+              updatedAt: "2026-10-01T17:00:00.000Z",
+            }
+          : null,
+      ),
     imageUrl: async (id) => note("imageUrl", id === FAKE.image ? FAKE.imageUrl : null),
     articleIndex: async () => note("articleIndex", []),
     articleByNumber: async (number) =>
       note("articleByNumber", number === FAKE.number ? FAKE.id : null),
-    ruleOverview: async () => note("ruleOverview", { seasons: [], latest: [] }),
-    ruleSeason: async () => note("ruleSeason", []),
-    ruleAnswer: async () => note("ruleAnswer", null),
+    ruleOverview: async () =>
+      note("ruleOverview", {
+        seasons: [{ season: 2027, url: "https://q.example", syncedAt: rule.updatedAt, count: 1 }],
+        latest: [rule],
+      }),
+    ruleSeason: async () => note("ruleSeason", [rule]),
+    ruleAnswer: async (season, number) =>
+      note(
+        "ruleAnswer",
+        season === rule.season && number === rule.number
+          ? {
+              ...rule,
+              questionFiles: [],
+              answerFiles: [{ name: "图.png", url: "https://q.example/1" }],
+            }
+          : null,
+      ),
+    searchRules: async () => note("searchRules", [rule]),
   };
 }
+
+/** Holds no tokens. The real store is tested over PGlite in tokens.test.ts. */
+const noTokens: Tokens = {
+  list: async () => [],
+  create: async () => null,
+  revoke: async () => false,
+  authenticate: async () => null,
+};
 
 // ── createFakeApp ───────────────────────────────────────────────────────────
 
 /** The whole HTTP app over fakeLibrary() and the fake issuer: what the API and MCP contract tests exercise. */
 export async function createFakeApp(
-  options?: Partial<Pick<AppDeps, "onArticleRead" | "onError" | "ping">> & {
+  options?: Partial<Pick<AppDeps, "onArticleRead" | "onError" | "ping" | "tokens">> & {
     decorateLibrary?: (local: Library) => Library;
   },
 ) {
@@ -428,6 +484,8 @@ export async function createFakeApp(
   const built = createApp({
     library: reads,
     oauth,
+    auth: api,
+    tokens: options?.tokens ?? noTokens,
     mcp,
     userInfo: createUserInfo({ baseUrl: ORIGIN, fetch: fake.fetch }),
     spa: await createSpaHandler({ webDir: null, library: reads, appOrigin: APP_ORIGIN }),
