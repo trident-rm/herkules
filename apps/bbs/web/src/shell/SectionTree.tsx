@@ -13,6 +13,7 @@ import {
 import { chinese } from "../lib/title.ts";
 import type { ResourceNode } from "../../../src/library/resources.ts";
 import { LENSES as RULE_LENSES, lensOf, ruleBook, ruleTree } from "../rules/model.ts";
+import { Disclosure } from "./Disclosure.tsx";
 import { Segmented, SEGMENT } from "./Segmented.tsx";
 import { Tree, type TreeNode } from "./Tree.tsx";
 
@@ -49,7 +50,16 @@ function Lenses<L extends string>({
 export function SectionTree({ path }: { path: string }) {
   if (path.startsWith("/wiki")) return <DocumentTree />;
   if (path.startsWith("/rules")) return <RulesTree />;
-  if (path === "/" || path === "/search" || path.startsWith("/article")) return <ArticleTree />;
+  if (path.startsWith("/article/") && path !== "/article/") {
+    return (
+      <Disclosure title="文章分类">
+        <ArticleTree />
+      </Disclosure>
+    );
+  }
+  if (path === "/" || path === "/search" || path === "/article" || path === "/article/") {
+    return <ArticleTree />;
+  }
   return null;
 }
 

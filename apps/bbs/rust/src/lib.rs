@@ -14,6 +14,7 @@ mod resources;
 mod rules;
 pub mod search;
 pub mod session;
+mod share_card;
 pub mod status;
 pub mod tokens;
 pub mod web;

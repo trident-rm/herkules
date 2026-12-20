@@ -35,7 +35,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { HeadMeta, Library } from "../library/index.ts";
 import { articleId, entityKey } from "../library/index.ts";
 import type { HeadTemplate } from "./head.ts";
-import { WIKI, headRouteOf, loadHeadTemplate } from "./head.ts";
+import { WIKI, escapeAttribute, headRouteOf, loadHeadTemplate } from "./head.ts";
 
 export interface StaticDeps {
   /** Absolute path to the built SPA, or null to disable (dev). */
@@ -120,6 +120,42 @@ export async function createSpaHandler(deps: StaticDeps): Promise<SpaHandler> {
       for (const path of ["/favicon.*", "/robots.txt", "/fonts/*"]) {
         app.use(path, cached(SHORT_LIVED), serveStatic({ root: webDir }));
       }
+      app.get("/sitemap.xml", async (c) => {
+        const library = deps.library;
+        const [articles, resources, rules, entities] = await Promise.all([
+          library.articleIndex(),
+          library.resourceCatalog(),
+          library.ruleOverview(),
+          library.entities({ limit: 50_000 }),
+        ]);
+        const answers = await Promise.all(
+          rules.seasons.map(({ season }) => library.ruleSeason(season)),
+        );
+        const paths = [
+          "/",
+          WIKI,
+          "/rules",
+          "/kb",
+          ...articles.map(({ id }) => `/article/${id}`),
+          ...Object.keys(resources.updatedAt).map((id) => `${WIKI}/${id}`),
+          ...answers.flat().map(({ season, number }) => `/rules/${season}/${number}`),
+          ...entities.map(({ name }) => `/kb/${encodeURIComponent(name)}`),
+        ];
+        const origin = deps.appOrigin.replace(/\/$/, "");
+        const urls = [...new Set(paths)]
+          .slice(0, 50_000)
+          .map((path) => `<url><loc>${escapeAttribute(origin + path)}</loc></url>`);
+        return c.body(
+          [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+            ...urls,
+            "</urlset>",
+          ].join("\n"),
+          200,
+          { "content-type": "application/xml; charset=utf-8", "cache-control": SHORT_LIVED },
+        );
+      });
       // Links from before these pages took the forum's own paths.
       app.get("/articles/:id", async (c) => {
         const id = articleId(c.req.param("id"));

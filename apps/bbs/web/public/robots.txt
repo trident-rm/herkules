@@ -9,3 +9,5 @@ Disallow: /logout
 Disallow: /account
 Disallow: /bookmarks
 Disallow: /u/
+
+Sitemap: https://bbs.herkules.dev/sitemap.xml
