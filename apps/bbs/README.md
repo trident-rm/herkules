@@ -140,7 +140,7 @@ All ten tools are read-only and served by the same library layer as the REST API
 - Interactive work may use the reserve. Background work stops while degraded or while the reserve is held. A wait longer than 30 seconds surfaces as throttled work instead of sleeping in a request.
 - `src/crawl/worker.ts` owns scheduling. Discovery runs at startup and every 10 minutes with up to 30 seconds jitter. Manual `work --once` allows one backfill page, ten fetches, and five refreshes.
 - One worker process runs two supervised loops and holds a Postgres advisory lock. A second worker exits before issuing a source request.
-- The crawler only reads the public RoboMaster forum. It does not log in, bypass access controls, crawl other hosts, generate AI content, or delete articles missing from listings.
+- The crawler only reads the public RoboMaster forum and the [rules Q&A panels](#rules-qa-mirror). It does not log in, bypass access controls, crawl other hosts, generate AI content, or delete articles missing from listings.
 
 ## Rules and resources mirror
 
@@ -159,6 +159,37 @@ whichever is later. It reuses any staged bodies whose upstream timestamps still 
 Run the matching `bbs migrate` preparation before updating the web and worker images. To run a
 manual check, stop the daemon first and run `herkules-bbs work --resources-once` with the same
 `DATABASE_URL`. The worker lock prevents concurrent runs.
+
+## Rules Q&A mirror
+
+`/rules` searches the organizers' published rules answers for the 2025, 2026 and 2027 seasons.
+Postgres stores them in `rule_answers`, and `rule_seasons` records the last complete read of each
+panel. Each answer links to its record on the official panel:
+[2027](https://qingflow.com/appView/g79clgn1kk02/shareView/g79clh9dkk02),
+[2026](https://qingflow.com/appView/c5rf6rkkbs02/shareView/c5rf6slgbs02),
+[2025](https://qingflow.com/appView/8n3ukbsnb001/shareView/8n3ukcuvb002).
+
+The panels are public Qingflow share views. The worker reads the JSON endpoints that the share
+page itself calls, without an account:
+
+1. `GET /api/ws/workspaceAndMemberInfo?type=FORM&key=<app>` names the shard in `qfVersion`.
+2. `POST /api/view/<view>/apply/filter` with the cookie `qfVersion=<shard>` returns 200 rows per
+   page. Without the right cookie it returns `code: 0` and zero rows, so a sync rejects an empty
+   or partial panel and keeps the published copy.
+
+Attachment links are signed for 24 hours. The Rust `work` daemon therefore reads every season in
+full every 12 hours, about 20 requests in total, which also picks up edited and withdrawn answers.
+BBS does not copy the files, so images stop loading if syncing is down for more than a day.
+Qingflow requests follow the crawler policy under their own `qingflow` guard state: a cooldown on
+one source does not stop the other. A failed sync retries after an hour or the cooldown, whichever
+is later.
+
+Rows also carry the submitter's personal name. The panels do not show it, and the mirror does not
+store it.
+
+To add a season, append its panel to `PANELS` in `rust/src/crawl/rules.rs`. RoboMaster links the
+current one from [announcement 1208](https://www.robomaster.com/zh-CN/resource/pages/announcement/1208).
+To run a manual check, stop the daemon first and run `herkules-bbs work --rules-once`.
 
 ## Operational stop condition
 

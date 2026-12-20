@@ -49,7 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !args.is_empty() {
         return Err(std::io::Error::other(
-            "usage: herkules-bbs [work [--once | --resources-once] | bot]",
+            "usage: herkules-bbs [work [--once | --resources-once | --rules-once] | bot]",
         )
         .into());
     }

@@ -19,7 +19,7 @@ use crate::{
     feed::{FeedError, FeedQuery},
     kb::{EntityQuery, KbQuery, entity_key},
     library::{ContentFormat, Library, article_id},
-    reader, resources,
+    reader, resources, rules,
     search::SearchError,
 };
 
@@ -49,6 +49,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/status", get(status))
         .route("/api/resources", get(resource_catalog))
         .route("/api/resources/{id}", get(resource_page))
+        .route("/api/rules", get(rule_answers))
         .route("/api/articles/{id}/head", get(head))
         .route("/api/articles/{id}", get(article))
         .route("/api/articles/{id}/content", get(content))
@@ -261,6 +262,7 @@ async fn logout(
 pub enum ApiError {
     Invalid,
     InvalidResource,
+    InvalidRules,
     Feed(FeedError),
     Search(SearchError),
     Missing,
@@ -289,6 +291,11 @@ impl IntoResponse for ApiError {
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
                 "invalid resource id",
+            ),
+            Self::InvalidRules => error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "invalid rules query",
             ),
             Self::Feed(FeedError::InvalidQuery) => error(
                 StatusCode::BAD_REQUEST,
@@ -364,6 +371,17 @@ async fn resource_page(
     }
     let page = resources::page(state.library.pool(), &id).await?;
     Ok(Json(page.ok_or(ApiError::Missing)?))
+}
+
+async fn rule_answers(
+    State(state): State<AppState>,
+    query: Result<Query<rules::Query>, QueryRejection>,
+) -> Result<Json<rules::Answers>, ApiError> {
+    let Query(query) = query.map_err(|_| ApiError::InvalidRules)?;
+    if !query.valid() {
+        return Err(ApiError::InvalidRules);
+    }
+    Ok(Json(rules::answers(state.library.pool(), &query).await?))
 }
 
 async fn feed(

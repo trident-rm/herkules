@@ -140,6 +140,9 @@ export function createApi(deps: ApiDeps) {
       const page = await lib.resourcePage(c.req.valid("param").id);
       return page ? c.json(page) : c.json(notFound, 404);
     })
+    .get("/rules", query(s.ruleQuery), async (c) =>
+      c.json(await lib.ruleAnswers(c.req.valid("query"))),
+    )
     .get("/search", query(s.searchQuery), async (c) => {
       const q = c.req.valid("query");
       return c.json(await lib.search({ ...q, cursor: q.cursor as Cursor | undefined }));

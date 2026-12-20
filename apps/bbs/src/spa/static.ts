@@ -86,6 +86,9 @@ export async function createSpaHandler(deps: StaticDeps): Promise<SpaHandler> {
     if (pathname === "/resources" || pathname === "/resources/") {
       return resourceHead("规则与资料", "/resources");
     }
+    if (pathname === "/rules" || pathname === "/rules/") {
+      return resourceHead("规则答疑", "/rules");
+    }
     const route = headRouteOf(pathname);
     if (route === null) return "plain";
     // `undefined`: a /kb/:name that does not percent-decode. No document can match

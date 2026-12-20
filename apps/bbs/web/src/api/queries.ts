@@ -6,7 +6,7 @@
  */
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
-import type { FeedSearch, KbSearch, RankedSearch } from "../url.ts";
+import type { FeedSearch, KbSearch, RankedSearch, RulesSearch } from "../url.ts";
 import type { BbsApi } from "./client.ts";
 
 const MIN = 60_000;
@@ -24,6 +24,16 @@ export function createQueries(api: BbsApi) {
         queryKey: ["bbs", "resource-page", id] as const,
         queryFn: () => api.resourcePage(id),
         staleTime: 10 * MIN,
+      }),
+    rules: (s: RulesSearch) =>
+      infiniteQueryOptions({
+        queryKey: ["bbs", "rules", s] as const,
+        queryFn: ({ pageParam }) => api.rules({ ...s, before: pageParam }),
+        initialPageParam: undefined as number | undefined,
+        getNextPageParam: (page) => page.next ?? undefined,
+        placeholderData: keepPreviousData,
+        staleTime: 10 * MIN,
+        gcTime: 15 * MIN,
       }),
     feed: (s: FeedSearch) =>
       infiniteQueryOptions({

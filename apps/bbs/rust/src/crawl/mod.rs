@@ -4,8 +4,10 @@ pub mod corpus;
 pub mod guard;
 mod render;
 mod resources;
+mod rules;
 pub mod source;
 pub mod title;
+mod upstream;
 pub mod worker;
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -85,8 +87,9 @@ pub async fn cli(args: &[String]) -> u8 {
         [] => Mode::Daemon,
         [flag] if flag == "--once" => Mode::ArticlesOnce,
         [flag] if flag == "--resources-once" => Mode::ResourcesOnce,
+        [flag] if flag == "--rules-once" => Mode::RulesOnce,
         _ => {
-            eprintln!("usage: herkules-bbs work [--once | --resources-once]");
+            eprintln!("usage: herkules-bbs work [--once | --resources-once | --rules-once]");
             return 2;
         }
     };
@@ -108,6 +111,7 @@ enum Mode {
     Daemon,
     ArticlesOnce,
     ResourcesOnce,
+    RulesOnce,
 }
 
 async fn run(mode: Mode) -> Result<()> {
@@ -155,7 +159,9 @@ async fn run(mode: Mode) -> Result<()> {
     let mut lock = corpus::lock(&url).await?;
     let corpus = corpus::Corpus { pool: pool.clone() };
     corpus.boot().await?;
-    let guard = guard::Guard::load(pool.clone(), guard::Policy::default()).await?;
+    let guard =
+        guard::Guard::load(pool.clone(), source::GUARD_ID, guard::Policy::default()).await?;
+    let rules = rules::Panels::load(pool.clone()).await?;
     let worker = worker::Worker {
         corpus,
         source: source::Source::new(guard.clone())?,
@@ -174,11 +180,19 @@ async fn run(mode: Mode) -> Result<()> {
                     Ok(())
                 }
                 Mode::ResourcesOnce => resources::sync(&pool, &worker.source).await,
+                Mode::RulesOnce => rules.sync_all().await,
                 Mode::Daemon => {
-                    tokio::try_join!(worker.work(receiver.clone()), async {
-                        resources::work(&pool, &worker.source, receiver).await;
-                        Ok(())
-                    })?;
+                    tokio::try_join!(
+                        worker.work(receiver.clone()),
+                        async {
+                            resources::work(&pool, &worker.source, receiver.clone()).await;
+                            Ok(())
+                        },
+                        async {
+                            rules.work(receiver.clone()).await;
+                            Ok(())
+                        }
+                    )?;
                     Ok(())
                 }
             }

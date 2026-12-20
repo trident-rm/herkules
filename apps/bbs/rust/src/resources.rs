@@ -57,7 +57,7 @@ pub(crate) struct Page {
     pub updated_at: DateTime<Utc>,
 }
 
-fn serialize_time<S: serde::Serializer>(
+pub(crate) fn serialize_time<S: serde::Serializer>(
     at: &DateTime<Utc>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {

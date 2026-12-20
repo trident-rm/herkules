@@ -19,6 +19,7 @@ import { EntityPage } from "./kb/EntityPage.tsx";
 import { KbPage } from "./kb/KbPage.tsx";
 import { ArticlePage } from "./reader/ArticlePage.tsx";
 import { ResourceDirectory, ResourceReader } from "./resources/ResourcePages.tsx";
+import { RulesPage } from "./rules/RulesPage.tsx";
 import { SearchPage } from "./search/SearchPage.tsx";
 import { App } from "./shell/App.tsx";
 import { NotFound } from "./shell/NotFound.tsx";
@@ -27,7 +28,14 @@ import { FeedSkeleton, ReaderSkeleton } from "./shell/Skeletons.tsx";
 import { StatusPage } from "./status/StatusPage.tsx";
 import { TagsPage } from "./tags/TagsPage.tsx";
 import type { FeedSearch } from "./url.ts";
-import { accountSearch, feedSearch, kbSearch, rankedSearch, stripDerived } from "./url.ts";
+import {
+  accountSearch,
+  feedSearch,
+  kbSearch,
+  rankedSearch,
+  rulesSearch,
+  stripDerived,
+} from "./url.ts";
 
 /** Hrefs never show the default scope or the derived group (url.ts `stripDerived`). */
 const canonical = {
@@ -148,6 +156,18 @@ export const resourceRoute = createRoute({
   component: ResourceReader,
 });
 
+export const rulesRoute = createRoute({
+  getParentRoute: parent,
+  errorComponent,
+  path: "/rules",
+  validateSearch: rulesSearch,
+  loaderDeps: ({ search }) => search,
+  loader: ({ context: { queryClient, q }, deps }) =>
+    queryClient.ensureInfiniteQueryData(q.rules(deps)),
+  pendingComponent: FeedSkeleton,
+  component: RulesPage,
+});
+
 export const statusRoute = createRoute({
   getParentRoute: parent,
   errorComponent,
@@ -180,6 +200,7 @@ export const routeTree = rootRoute.addChildren([
   entityRoute,
   resourcesRoute,
   resourceRoute,
+  rulesRoute,
   tagsRoute,
   statusRoute,
   aboutRoute,

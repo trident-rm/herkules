@@ -37,6 +37,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -253,6 +254,29 @@ export const resourcePages = pgTable(
   },
   (t) => [primaryKey({ columns: [t.id, t.staged] })],
 );
+
+/** The rules Q&A panels mirrored from Qingflow, with the last complete read of each. */
+export const ruleSeasons = pgTable("rule_seasons", {
+  season: integer("season").primaryKey(),
+  url: text("url").notNull(),
+  syncedAt: ms("synced_at").notNull(),
+});
+
+/** Published rules answers. Each sync replaces a whole season; file URLs expire after 24 hours. */
+export const ruleAnswers = pgTable("rule_answers", {
+  id: bigint("id", { mode: "number" }).primaryKey(),
+  season: integer("season").notNull(),
+  number: integer("number").notNull(),
+  competition: text("competition").notNull(),
+  manual: text("manual").notNull(),
+  school: text("school").notNull(),
+  team: text("team").notNull(),
+  question: text("question").notNull(),
+  answer: text("answer").notNull(),
+  questionFiles: jsonb("question_files").$type<ResourceAttachment[]>().notNull(),
+  answerFiles: jsonb("answer_files").$type<ResourceAttachment[]>().notNull(),
+  updatedAt: ms("updated_at").notNull(),
+});
 
 /** Completed changes awaiting a Feishu delivery. The bot consumes them transactionally. */
 export const resourceUpdates = pgTable("resource_updates", {
