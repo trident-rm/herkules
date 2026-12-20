@@ -1,16 +1,22 @@
-import { Badge } from "@herkules/ui/components/badge";
-import { Link } from "@tanstack/react-router";
 import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 
-import { ArticleRow } from "../feed/ArticleRow.tsx";
-import { LoadMore } from "../feed/LoadMore.tsx";
-import { ScopeLinks, SearchBar } from "../feed/SearchBar.tsx";
+import { ArticleRow, fromSummary, LIST } from "../articles/ArticleRow.tsx";
 import { searchRoute } from "../routes.tsx";
+import { LoadMore } from "../shell/LoadMore.tsx";
+import { Segmented, SEGMENT } from "../shell/Segmented.tsx";
 import { usePageTitle } from "../shell/usePageTitle.ts";
+import { Snippet } from "./Snippet.tsx";
 import { trimSegments } from "./snippet.ts";
 
-/** `/search` — ranked hits. A blank `q` never reaches here (the route redirects to `/`). */
+const SCOPES = [
+  { value: "all", label: "全文", title: "搜索正文、简介与作者" },
+  { value: "title", label: "标题", title: "只搜索标题" },
+  { value: "kb", label: "知识库", title: "搜索 AI 提取的型号、参数、取舍与踩坑" },
+] as const;
+
+/** `/search`: ranked hits. The query box is the top bar's. */
 export function SearchPage() {
   const search = searchRoute.useSearch();
   const { q } = searchRoute.useRouteContext();
@@ -21,48 +27,46 @@ export function SearchPage() {
   const pages = results.data.pages;
   const items = useMemo(() => pages.flatMap((page) => page.items), [pages]);
   const onMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
-  // The terms the engine actually searched (folded, de-duplicated) — the same on every page.
-  const terms = pages[0]?.terms ?? [];
 
   return (
-    <div className="page">
-      <div className="flex flex-wrap items-center gap-2.5 pt-2">
-        <SearchBar value={search.q ?? ""} scope={search.scope} to="/search" />
-        <ScopeLinks scope={search.scope} on="/search" />
+    <div className="screen">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="screen-title min-w-0 truncate">{search.q}</h1>
+        <Segmented label="搜索范围">
+          {SCOPES.map(({ value, label, title }) => (
+            <Link
+              key={value}
+              to="/search"
+              search={{ q: search.q, scope: value }}
+              title={title}
+              className={SEGMENT}
+              activeOptions={{ exact: true }}
+              aria-current={search.scope === value ? "true" : undefined}
+              data-on={search.scope === value || undefined}
+            >
+              {label}
+            </Link>
+          ))}
+        </Segmented>
       </div>
-      <p className="meta flex flex-wrap items-center gap-1.5 pt-3.5">
-        <span>已搜索：</span>
-        {terms.map((term) => (
-          <Badge variant="outline" className="font-mono" key={term}>
-            {term}
-          </Badge>
-        ))}
-        <Link
-          className="ml-auto"
-          to="/"
-          search={{ q: search.q, scope: search.scope, tag: search.tag, group: search.group }}
-        >
-          按发布时间排列
-        </Link>
-      </p>
       {items.length === 0 ? (
         <p className="py-6 text-muted-foreground">没有匹配的文章</p>
       ) : (
-        <div className="mt-4">
+        <div className={LIST}>
           {items.map((hit) => (
-            <ArticleRow
-              key={hit.id}
-              article={hit}
-              snippet={hit.snippet ? trimSegments(hit.snippet) : undefined}
-            />
+            <ArticleRow key={hit.id} article={fromSummary(hit)}>
+              {hit.snippet && <Snippet segments={trimSegments(hit.snippet)} />}
+            </ArticleRow>
           ))}
         </div>
       )}
-      <LoadMore
-        hasNext={results.hasNextPage}
-        isFetching={results.isFetchingNextPage}
-        onMore={onMore}
-      />
+      {results.hasNextPage && (
+        <LoadMore
+          isFetching={results.isFetchingNextPage}
+          failed={results.isFetchNextPageError}
+          onMore={onMore}
+        />
+      )}
     </div>
   );
 }

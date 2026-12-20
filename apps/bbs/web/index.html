@@ -21,7 +21,7 @@
     </script>
     <!--
       Head-injection contract with src/spa/head.ts, byte for byte: the server reads the BUILT copy of
-      this file once at boot and, for /articles/:id and /kb/:name, replaces everything between the two
+      this file once at boot and, for detail pages (`headRouteOf`), replaces everything between the two
       markers with <title>, description, canonical and og/twitter tags. The defaults live INSIDE the
       markers so this file is a complete page on its own (what the Vite dev server serves) and the
       server never merges tags. A missing or misordered marker is a boot failure, not a silent default.

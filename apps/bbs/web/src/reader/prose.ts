@@ -6,6 +6,7 @@
  * insert is escaped here, because that is the only untrusted thing they add.
  */
 import type { ArticleDTO } from "../../../src/api/dto.ts";
+import { officialPath } from "../lib/official.ts";
 
 export interface Heading {
   readonly id: string;
@@ -86,6 +87,20 @@ export function withImageAlts(html: string, images: ArticleDTO["images"]): strin
   });
 }
 
+/** Where an article we hold lives here. `/articles/{archive id}` redirects to its number. */
+export function localPath(url: string, articleId: string): string {
+  return officialPath(url) ?? `/articles/${articleId}`;
+}
+
+/** Point official document links at our copy, for the documents we hold. */
+export function withLocalDocuments(html: string, held: { has(id: string): boolean }): string {
+  return html.replace(/\bhref="([^"]*)"/g, (attr, href: string) => {
+    const path = officialPath(href);
+    const id = path?.startsWith("/wiki/") ? path.split("/")[3] : undefined;
+    return id && held.has(id) ? `href="${path}"` : attr;
+  });
+}
+
 /**
  * Point links whose target is in this library at the local reader. Only the
  * `href` VALUE changes: rm-wenku's pass rewrote the whole tag and so dropped
@@ -94,15 +109,15 @@ export function withImageAlts(html: string, images: ArticleDTO["images"]): strin
  */
 export function withLocalLinks(html: string, links: ArticleDTO["links"]): string {
   const byUrl = new Map(
-    links.filter((l) => l.articleId).map((l) => [l.url, l.articleId as string]),
+    links.flatMap((l) => (l.articleId ? [[l.url, localPath(l.url, l.articleId)]] : [])),
   );
   if (byUrl.size === 0) return html;
   return html.replace(/<a\b([^>]*)>/g, (tag: string, attrs: string) => {
     const href = /\bhref="([^"]*)"/.exec(attrs)?.[1];
     if (!href) return tag;
-    const id = byUrl.get(href) ?? byUrl.get(href.replace(/\/$/, ""));
-    if (!id) return tag;
-    const rewritten = attrs.replace(/\bhref="[^"]*"/, `href="/articles/${escapeHtml(id)}"`);
+    const path = byUrl.get(href) ?? byUrl.get(href.replace(/\/$/, ""));
+    if (!path) return tag;
+    const rewritten = attrs.replace(/\bhref="[^"]*"/, `href="${escapeHtml(path)}"`);
     return `<a${rewritten}>`;
   });
 }

@@ -5,15 +5,21 @@ use axum::{
     Json, Router,
     extract::{Request, State},
     http::{StatusCode, header},
-    response::{Html, IntoResponse, Response},
+    response::{Html, IntoResponse, Redirect, Response},
     routing::get,
 };
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use tower_http::services::ServeDir;
 
-use crate::{kb::entity_key, library::Library, resources};
+use crate::{
+    kb::entity_key,
+    library::{Library, article_id},
+    resources, rules,
+};
 
+/// The official hub's own path, so its links work here with only the host changed.
+const WIKI: &str = "/wiki/20204847";
 const OPEN: &str = "<!--bbs:head-->";
 const CLOSE: &str = "<!--/bbs:head-->";
 
@@ -137,30 +143,36 @@ async fn browser(State(state): State<WebState>, request: Request) -> Response {
     }
     let mut status = StatusCode::OK;
     let mut body = state.document.plain.clone();
-    if matches!(path.as_str(), "/resources" | "/resources/") {
-        body = resource_document(&state, "/resources", "规则与资料");
-    }
-    if matches!(path.as_str(), "/rules" | "/rules/") {
-        body = resource_document(&state, "/rules", "规则答疑");
-    }
-    if let Some(id) = path
-        .strip_prefix("/resources/")
-        .filter(|tail| !tail.is_empty())
+    let trimmed = path.trim_end_matches('/');
+    if let Some(rest) = trimmed.strip_prefix("/resources")
+        && (rest.is_empty() || rest.starts_with('/'))
     {
-        let id = id.strip_suffix('/').unwrap_or(id);
-        if resources::valid_id(id) {
-            match resources::title(state.library.pool(), id).await {
-                Ok(Some(title)) => {
-                    body = resource_document(&state, &format!("/resources/{id}"), &title)
-                }
-                Ok(None) => status = StatusCode::NOT_FOUND,
-                Err(error) => {
-                    tracing::error!(%error, "resource document metadata unavailable");
-                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
-                }
-            }
-        } else {
-            status = StatusCode::NOT_FOUND;
+        return Redirect::permanent(&format!("{WIKI}{rest}")).into_response();
+    }
+    if let Some(id) = trimmed.strip_prefix("/articles/") {
+        // Links from before articles took the forum's post numbers.
+        let head = match article_id(id) {
+            Some(id) => state.library.head(&id).await,
+            None => Ok(None),
+        };
+        if let Ok(Some(head)) = &head
+            && let Some(path) = head["path"].as_str()
+        {
+            return Redirect::permanent(path).into_response();
+        }
+        if let Err(error) = head {
+            tracing::error!(%error, "document metadata unavailable");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+        status = StatusCode::NOT_FOUND;
+    }
+    match document_meta(&state, trimmed).await {
+        Ok(Meta::Plain) => {}
+        Ok(Meta::Known(meta)) => body = state.document.render(&meta, &state.origin),
+        Ok(Meta::Missing) => status = StatusCode::NOT_FOUND,
+        Err(error) => {
+            tracing::error!(%error, "document metadata unavailable");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     }
     if let Some(name) = path.strip_prefix("/kb/") {
@@ -190,16 +202,72 @@ async fn browser(State(state): State<WebState>, request: Request) -> Response {
         .into_response()
 }
 
-fn resource_document(state: &WebState, path: &str, title: &str) -> String {
-    state.document.render(
-        &json!({
-            "title": title,
-            "description": "RoboMaster 规则与资料",
-            "path": path,
-            "type": "website",
-        }),
-        &state.origin,
-    )
+enum Meta {
+    /// The site's own metadata is enough.
+    Plain,
+    Known(Value),
+    Missing,
+}
+
+async fn document_meta(state: &WebState, path: &str) -> Result<Meta, sqlx::Error> {
+    let library = &state.library;
+    let known = |meta: Option<Value>| meta.map_or(Meta::Missing, Meta::Known);
+    if path == WIKI {
+        return Ok(Meta::Known(page_meta(
+            path,
+            "官方资料",
+            "RoboMaster 规则与资料",
+        )));
+    }
+    if path == "/rules" {
+        return Ok(Meta::Known(page_meta(
+            path,
+            "规则答疑",
+            "RoboMaster 规则答疑",
+        )));
+    }
+    if let Some(number) = path.strip_prefix("/article/") {
+        if !resources::valid_id(number) {
+            return Ok(Meta::Missing);
+        }
+        return Ok(match library.article_by_number(number).await? {
+            Some(id) => known(library.head(&id).await?),
+            None => Meta::Missing,
+        });
+    }
+    if let Some(id) = path
+        .strip_prefix(WIKI)
+        .and_then(|rest| rest.strip_prefix('/'))
+    {
+        if !resources::valid_id(id) {
+            return Ok(Meta::Missing);
+        }
+        let title = resources::title(library.pool(), id).await?;
+        return Ok(known(
+            title.map(|title| page_meta(path, &title, "RoboMaster 规则与资料")),
+        ));
+    }
+    if let Some((season, number)) = path
+        .strip_prefix("/rules/")
+        .and_then(|rest| rest.split_once('/'))
+    {
+        let (Ok(season), Ok(number)) = (season.parse(), number.parse()) else {
+            return Ok(Meta::Missing);
+        };
+        let detail = rules::answer(library.pool(), season, number).await?;
+        return Ok(known(detail.map(|detail| {
+            page_meta(
+                path,
+                &format!("规则答疑 {season} #{number}"),
+                &format!("{} 答：{}", detail.text.question, detail.text.answer),
+            )
+        })));
+    }
+    Ok(Meta::Plain)
+}
+
+fn page_meta(path: &str, title: &str, description: &str) -> Value {
+    json!({ "title": title, "description": description, "path": path, "type": "website" })
 }
 
 fn decode_segment(raw: &str) -> Option<String> {

@@ -1,25 +1,29 @@
 /** One not-found rendering: the root notFoundComponent and screens whose query returned null. */
 import { Button } from "@herkules/ui/components/button";
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
-const TEXT = { article: "文章不存在", entity: "条目不存在", page: "页面不存在" } as const;
-
-export function NotFound({ what = "page" }: { what?: "article" | "entity" | "page" }) {
+/** `official` is the forum's own copy, for a document this site does not hold. */
+export function NotFound({
+  title = "页面不存在",
+  official,
+}: {
+  title?: ReactNode;
+  official?: string;
+}) {
   return (
-    <div className="page">
-      <section
-        className="mx-auto my-12 max-w-[34rem] rounded-lg border border-line bg-surface p-6 [&_p]:text-ink-2"
-        data-not-found={what}
-      >
-        <p className="eyebrow mb-1.5">404</p>
-        <h1 className="page-title">{TEXT[what]}</h1>
-        <p>它可能已经被删除，或者链接抄错了一个字符。</p>
-        <div className="mt-5 flex flex-wrap gap-3">
+    <section className="screen" data-not-found>
+      <h1 className="screen-title">{title}</h1>
+      <div className="mt-5 flex flex-wrap gap-3">
+        {official && (
           <Button asChild>
-            <Link to="/">回到文章列表</Link>
+            <a href={official}>在官方论坛打开</a>
           </Button>
-        </div>
-      </section>
-    </div>
+        )}
+        <Button variant="outline" asChild>
+          <Link to="/">首页</Link>
+        </Button>
+      </div>
+    </section>
   );
 }

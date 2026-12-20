@@ -39,14 +39,16 @@ describe("createSpaHandler", () => {
   });
 
   it("injects the article head from a two-column read and escapes it", async () => {
-    const res = await get(`/articles/${FAKE.id}`);
+    const res = await get(`/article/${FAKE.number}`);
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("&lt;b&gt;&amp;&quot;quoted&quot;&lt;/b&gt; · RM 文库</title>");
     expect(html).not.toContain("<b>&");
-    expect(html).toContain(`<meta property="og:url" content="${APP_ORIGIN}/articles/${FAKE.id}">`);
+    expect(html).toContain(
+      `<meta property="og:url" content="${APP_ORIGIN}/article/${FAKE.number}">`,
+    );
     expect(html).not.toContain("<title>RM 文库</title>");
-    expect(library.calls).toEqual(["head"]); // never article()
+    expect(library.calls).toEqual(["articleByNumber", "head"]); // never article()
   });
 
   it("injects the entity head", async () => {
@@ -57,6 +59,11 @@ describe("createSpaHandler", () => {
 
   it("answers 404 with the plain shell for an unknown or malformed id", async () => {
     for (const path of [
+      "/article/999",
+      "/article/not-a-number",
+      "/wiki/20204847/999",
+      "/rules/2027/999",
+      "/rules/2027/x",
       `/articles/${FAKE.unknownId}`,
       "/articles/not-a-ulid",
       "/kb/nobody",
@@ -67,6 +74,18 @@ describe("createSpaHandler", () => {
       expect(res.status, path).toBe(404);
       expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
       expect(await res.text()).toBe(plain);
+    }
+  });
+
+  it("redirects the paths used before the forum's own", async () => {
+    for (const [from, to] of [
+      [`/articles/${FAKE.id}`, `/article/${FAKE.number}`],
+      ["/resources", "/wiki/20204847"],
+      ["/resources/1969149", "/wiki/20204847/1969149"],
+    ] as const) {
+      const res = await get(from);
+      expect(res.status, from).toBe(308);
+      expect(res.headers.get("location")).toBe(to);
     }
   });
 

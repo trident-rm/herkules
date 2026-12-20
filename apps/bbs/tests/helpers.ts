@@ -121,6 +121,8 @@ export const FAKE = {
   otherId: "01J0000000000000000000000B" as ArticleId,
   /** A ULID that the fake library does not know. */
   unknownId: "01J0000000000000000000000Z" as ArticleId,
+  /** `id`'s forum post number. */
+  number: "1",
   entityKey: "hpm5361" as EntityKey,
   entityName: "HPM5361",
   /** Contains every character the head escaper must neutralise. */
@@ -340,7 +342,10 @@ export function fakeLibrary(): Library & { readonly calls: string[] } {
             : null,
       ),
     head: async (id) =>
-      note("head", id === FAKE.id ? headOf(`/articles/${id}`, FAKE.title, "article") : null),
+      note(
+        "head",
+        id === FAKE.id ? headOf(`/article/${FAKE.number}`, FAKE.title, "article") : null,
+      ),
     tags: async () => note("tags", tags),
     search: async (q) => {
       if (!q.q.trim()) throw new QueryError("empty_query", "q is blank");
@@ -377,9 +382,15 @@ export function fakeLibrary(): Library & { readonly calls: string[] } {
           : null,
       ),
     status: async () => note("status", status),
-    resourceCatalog: async () => note("resourceCatalog", { tree: [], syncedAt: null }),
+    resourceCatalog: async () =>
+      note("resourceCatalog", { tree: [], syncedAt: null, updatedAt: {} }),
     resourcePage: async () => note("resourcePage", null),
-    ruleAnswers: async () => note("ruleAnswers", { seasons: [], items: [], next: null }),
+    articleIndex: async () => note("articleIndex", []),
+    articleByNumber: async (number) =>
+      note("articleByNumber", number === FAKE.number ? FAKE.id : null),
+    ruleOverview: async () => note("ruleOverview", { seasons: [], latest: [] }),
+    ruleSeason: async () => note("ruleSeason", []),
+    ruleAnswer: async () => note("ruleAnswer", null),
   };
 }
 

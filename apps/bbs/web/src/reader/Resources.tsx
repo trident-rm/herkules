@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import type { ArticleDTO } from "../../../src/api/dto.ts";
 import { linkKindText } from "../lib/format.ts";
+import { localPath } from "./prose.ts";
 
 type ArticleLink = ArticleDTO["links"][number];
 
@@ -21,28 +22,16 @@ function label(link: ArticleLink): string {
   }
 }
 
-/**
- * Outbound links and the article's images. A link whose target is in this
- * library is a router link (`articleId`), everything else leaves the site.
- * Images are listed by caption and open in a new tab rather than the reader's
- * lightbox: the lightbox belongs to the body, and a sidebar thumbnail grid at
- * ≤ 960 px would push the sheet's real content off screen.
- */
+/** Outbound links. One whose target is in this library is a router link, everything else leaves the site. */
 const LINK =
   "min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-ink-2 hover:text-accent";
 
-export function Resources({
-  links,
-  images,
-}: {
-  links: ArticleDTO["links"];
-  images: ArticleDTO["images"];
-}) {
+export function Resources({ links }: { links: ArticleDTO["links"] }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? links : links.slice(0, PREVIEW);
   const hidden = links.length - shown.length;
 
-  if (links.length === 0 && images.length === 0) return null;
+  if (links.length === 0) return null;
 
   return (
     <>
@@ -59,8 +48,7 @@ export function Resources({
               {link.articleId ? (
                 <Link
                   className={LINK}
-                  to="/articles/$id"
-                  params={{ id: link.articleId }}
+                  to={localPath(link.url, link.articleId) as string}
                   title={link.url}
                 >
                   {label(link)}
@@ -89,20 +77,6 @@ export function Resources({
         >
           还有 {hidden} 个链接
         </Button>
-      )}
-      {images.length > 0 && (
-        <div className="mt-3 flex flex-col gap-1.5">
-          <span className="label">原文图片 {images.length}</span>
-          <ol className="m-0 list-decimal pl-5 text-[13px] leading-[1.7] text-ink-2 [&_a]:text-ink-2 [&_a:hover]:text-accent">
-            {images.map((image, index) => (
-              <li key={image.url}>
-                <a href={image.url} target="_blank" rel="noopener noreferrer">
-                  {image.alt ?? `图片 ${index + 1}`}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </div>
       )}
     </>
   );

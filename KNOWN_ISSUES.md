@@ -421,30 +421,10 @@ scaling out.
   but some malformed parameter descriptions are generic instead of the Node Zod
   diagnostic text. Align these descriptions before claiming exact error-body parity.
 
-- `apps/bbs/web/src/feed/LoadMore.tsx:25` — a failed page re-arms the
-  `IntersectionObserver` while the sentinel is still in view, so a persistent API failure
-  becomes an unbounded request storm (2 requests per cycle with `retry: 1`), and the
-  failure is silent. Guard the observer on `isError` and render a retry row.
-- `apps/bbs/web/src/kb/KbPage.tsx:100` — the KB card query caps at 300 while the header
+- `apps/bbs/web/src/kb/KbPage.tsx` — the KB card query caps at 300 while the header
   prints the untruncated `total` from `count(*) OVER ()`, and the summary tallies are
   derived from the truncated array. Show `cards.length / total`, or compute tallies
   server-side.
-- `apps/bbs/web/src/reader/ReaderSidebar.tsx:37`, `reader/Resources.tsx:40` — the reader's
-  dock and expanded state survive navigation between articles, because the route component
-  is not remounted when only `$id` changes. Key the stateful children on `article.id`.
-- `apps/bbs/web/src/shell/AccountChip.tsx:16` — `data === undefined` conflates "loading"
-  with "errored", so after a failed viewer query the header's only link to `/login`
-  disappears for the rest of the session. Treat an error as anonymous.
-- `apps/bbs/web/src/feed/ArticleRow.tsx:85` — the router-free tag-chip fallback exists only
-  so the smoke test can render it, has already drifted from the production chips, and
-  means the markup users actually see has no render coverage. Extract one `TagChips`.
-- `apps/bbs/web/src/shell/ThemeToggle.tsx:15`, `shell/Skeletons.tsx:11` — the toggle's
-  `aria-label` overrides the visible current-theme label, so assistive tech cannot read the
-  state; `aria-label` on the skeleton `div`s is invalid on a `role=generic` element and is
-  dropped. Fold the state into the label; use `role="status"` with real text.
-- `apps/bbs/web/src/feed/SearchBar.tsx:61` — the `to` prop and its `to="/"` branch are dead
-  (both call sites pass `/search`), inside a union wide enough that the compiler cannot
-  flag it. Drop the prop.
 - `apps/bbs/web/src/kb/EntitySectionsView.tsx:79` — the 其他参数 table has no `<th>`, so a
   screen reader gets unlabelled columns in the one place the page is about comparing
   numbers. Reuse the sibling table's `TableHeader`.

@@ -8,7 +8,6 @@ pub mod http;
 pub mod kb;
 pub mod library;
 pub mod mcp;
-pub mod reader;
 mod resources;
 mod rules;
 pub mod search;

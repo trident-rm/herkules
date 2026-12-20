@@ -7,24 +7,25 @@ const PREFETCH_MARGIN = "800px 0px";
 const MORE = "flex flex-col items-center gap-2.5 pt-7 pb-12";
 
 /**
- * Infinite paging, two ways: a sentinel the observer watches, and a button for
- * browsers without `IntersectionObserver` (and for keyboard users, who never
- * scroll it into view).
+ * The end of a list that has more rows, two ways: a sentinel the observer
+ * watches, and a button for browsers without `IntersectionObserver` (and for
+ * keyboard users, who never scroll it into view). After a failure only the
+ * button retries; a sentinel still in view would hammer the server.
  */
 export function LoadMore({
-  hasNext,
-  isFetching,
+  isFetching = false,
+  failed = false,
   onMore,
 }: {
-  hasNext: boolean;
-  isFetching: boolean;
+  isFetching?: boolean;
+  failed?: boolean;
   onMore: () => void;
 }) {
   const sentinel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const node = sentinel.current;
-    if (!node || !hasNext || isFetching || typeof IntersectionObserver === "undefined") return;
+    if (!node || isFetching || failed || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) onMore();
@@ -33,16 +34,13 @@ export function LoadMore({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasNext, isFetching, onMore]);
-
-  if (!hasNext)
-    return <p className={`${MORE} font-mono text-xs text-muted-foreground`}>没有更多了</p>;
+  }, [isFetching, failed, onMore]);
 
   return (
     <div className={MORE} role="status" aria-live="polite">
       <div ref={sentinel} className="h-px" aria-hidden="true" />
       <Button variant="outline" onClick={onMore} disabled={isFetching}>
-        {isFetching ? "加载中…" : "加载更多"}
+        {isFetching ? "加载中…" : failed ? "加载失败，重试" : "加载更多"}
       </Button>
     </div>
   );

@@ -1,5 +1,6 @@
 /**
- * Server-side `<title>` / `og:*` injection for `/articles/:id` and `/kb/:name`.
+ * Server-side `<title>` / `og:*` injection for articles, documents,
+ * rule answers and KB entries (`headRouteOf`).
  * Pure string work; the read that feeds it lives in static.ts.
  *
  * WHY A BOOT-TIME PARSE OF THE BUILT FILE, not a build-time template: Vite emits
@@ -26,6 +27,7 @@
 import { SITE_TITLE } from "../config.ts";
 import { truncateChars } from "../content/text.ts";
 import type { HeadMeta } from "../library/types.ts";
+import { isForumId } from "../library/types.ts";
 
 export const HEAD_OPEN = "<!--bbs:head-->";
 export const HEAD_CLOSE = "<!--/bbs:head-->";
@@ -95,20 +97,24 @@ function cutDescription(text: string): string {
   return truncateChars(collapsed, DESCRIPTION_CHARS - 1);
 }
 
+/** The official hub's own path, so its links work here with only the host changed. */
+export const WIKI = "/wiki/20204847";
+
+export type HeadRoute =
+  | { kind: "article" | "entity" | "resource"; id: string }
+  | { kind: "rule"; season: number; number: number };
+
 /**
  * Which detail URLs get real metadata. Everything else uses the site defaults.
  *
- * A `/kb/:name` that does not decode is neither: it names an id no document can
- * match, so it reports `undefined` and the caller answers 404. Collapsing it into
- * `null` (as this used to) made `/kb/%` a 200 with the site's own metadata — a
- * malformed URL advertised to crawlers as an existing document.
+ * `undefined` is a detail URL no document can match (a malformed id or name),
+ * and the caller answers 404, so it is not advertised to crawlers as a page.
  */
-export function headRouteOf(
-  pathname: string,
-): { kind: "article" | "entity" | "resource"; id: string } | null | undefined {
-  const article = /^\/articles\/([^/]+)\/?$/.exec(pathname);
-  if (article) return { kind: "article", id: article[1]! };
-  const entity = /^\/kb\/([^/]+)\/?$/.exec(pathname);
+export function headRouteOf(pathname: string): HeadRoute | null | undefined {
+  const path = pathname.replace(/\/$/, "");
+  const article = /^\/article\/(.+)$/.exec(path);
+  if (article) return isForumId(article[1]!) ? { kind: "article", id: article[1]! } : undefined;
+  const entity = /^\/kb\/([^/]+)$/.exec(path);
   if (entity) {
     try {
       return { kind: "entity", id: decodeURIComponent(entity[1]!) };
@@ -116,8 +122,17 @@ export function headRouteOf(
       return undefined;
     }
   }
-  const resource = /^\/resources\/([^/]+)\/?$/.exec(pathname);
-  if (resource) return { kind: "resource", id: resource[1]! };
+  const resource = path.startsWith(`${WIKI}/`) ? path.slice(WIKI.length + 1) : null;
+  if (resource !== null) {
+    return isForumId(resource) ? { kind: "resource", id: resource } : undefined;
+  }
+  const rule = /^\/rules\/([^/]+)\/(.+)$/.exec(path);
+  if (rule) {
+    const [season, number] = [Number(rule[1]), Number(rule[2])];
+    return [season, number].every((n) => Number.isInteger(n) && n > 0 && n <= 2_147_483_647)
+      ? { kind: "rule", season, number }
+      : undefined;
+  }
   return null;
 }
 

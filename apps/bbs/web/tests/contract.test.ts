@@ -2,7 +2,7 @@
  * The hook layer without React: the real Hono app (PGlite, fixture corpus) behind
  * `createApi`, a bare `QueryClient` in front of `createQueries`. What it pins is
  * the behaviour the screens rely on and the compiler cannot state — 404 as data,
- * cursor exhaustion, the anonymous viewer, cross-filtered facets. The
+ * the article index, the anonymous viewer, cross-filtered facets. The
  * compile-time claims live once, in `tests/rpc.test.ts`.
  */
 import { QueryClient } from "@tanstack/react-query";
@@ -15,7 +15,7 @@ import { ApiError, createApi } from "../src/api/client.ts";
 import type { BbsApi } from "../src/api/client.ts";
 import { createQueries } from "../src/api/queries.ts";
 import type { Queries } from "../src/api/queries.ts";
-import { feedSearch, kbSearch, rankedSearch } from "../src/url.ts";
+import { kbSearch, rankedSearch } from "../src/url.ts";
 
 /** A syntactically valid ULID the fixture does not contain (`fixtureId` pads with digits). */
 const UNKNOWN_ID = "01J0000000000000000000000Z";
@@ -26,6 +26,7 @@ describe("q.* against the real app (fixture corpus)", () => {
   let q: Queries;
   let qc: QueryClient;
   let firstId: string;
+  let firstNumber: string;
 
   beforeAll(async () => {
     bbs = await createTestBbs({ importFixture: true });
@@ -34,7 +35,8 @@ describe("q.* against the real app (fixture corpus)", () => {
     api = createApi({ origin: APP_ORIGIN, fetch: fetchVia(bbs.app) });
     q = createQueries(api);
     qc = new QueryClient();
-    firstId = (await api.articles({})).items[0]!.id;
+    firstNumber = (await api.articleIndex())[0]!.id;
+    firstId = (await api.article(firstNumber))!.id;
   }, 60_000);
   afterAll(async () => {
     qc?.clear();
@@ -60,25 +62,22 @@ describe("q.* against the real app (fixture corpus)", () => {
     expect((await caught(api.search({ q: "" }))).status).toBe(400);
   });
 
-  it("the feed pages by cursor until nextCursor is null", async () => {
-    const page = await qc.fetchInfiniteQuery(q.feed(feedSearch.parse({})));
-    expect(page.pages[0]!.items.length).toBeGreaterThan(0);
-    // The whole fixture fits one default page, so the factory's own first page ends the list.
-    expect(page.pages.at(-1)!.nextCursor).toBeNull();
+  it("reads an article by forum number or archive id", async () => {
+    const byNumber = await api.article(firstNumber);
+    expect(byNumber).toMatchObject({ id: firstId, sourceArticleId: firstNumber });
+    expect(await api.article(firstId)).toEqual(byNumber);
+    expect(await api.ai(firstNumber)).toEqual(await api.ai(firstId));
+    expect(await api.article("999999999")).toBeNull();
+  });
 
-    // Cursor exhaustion itself needs more than one page: the same route with limit=2.
-    const seen: string[] = [];
-    let cursor: string | undefined;
-    for (let guard = 0; guard < 20; guard++) {
-      const next = await api.articles({ limit: "2", cursor });
-      seen.push(...next.items.map((a) => a.id));
-      cursor = next.nextCursor ?? undefined;
-      if (!cursor) break;
-    }
-    expect(cursor).toBeUndefined();
-    expect(new Set(seen).size).toBe(seen.length); // no row is served twice across cursors
-    expect(seen).toContain(firstId);
-    expect(seen.length).toBe(page.pages[0]!.items.length);
+  it("the index lists every readable article once, newest first", async () => {
+    const index = await qc.fetchQuery(q.articleIndex());
+    const { articles } = await api.status();
+    expect(index).toHaveLength(articles.fetched);
+    expect(new Set(index.map((entry) => entry.id)).size).toBe(index.length);
+    expect(index.map((entry) => entry.at)).toEqual(
+      index.map((entry) => entry.at).sort((a, b) => b.localeCompare(a)),
+    );
   });
 
   it("viewer is null anonymous and a Viewer after signIn", async () => {
@@ -131,17 +130,14 @@ describe("q.* against the real app (fixture corpus)", () => {
     expect(snippet.every((seg) => typeof seg.text === "string")).toBe(true);
   });
 
-  it("tags and status answer without a query key of their own", async () => {
-    const tags = await qc.fetchQuery(q.tags());
-    expect(tags.total).toBeGreaterThan(0);
-    expect(tags.groups.length).toBeGreaterThan(0);
+  it("status answers", async () => {
     const status = await qc.fetchQuery(q.status());
-    expect(status.articles.fetched).toBe(tags.total);
+    expect(status.articles.fetched).toBeGreaterThan(0);
     expect(status.importedAt).not.toBeNull();
   });
 
   it("serves the resource catalog and pages to anonymous readers", async () => {
-    expect(await api.resourceCatalog()).toEqual({ tree: [], syncedAt: null });
+    expect(await api.resourceCatalog()).toEqual({ tree: [], syncedAt: null, updatedAt: {} });
     const node = { id: "804039", title: "比赛规则 Rulebooks", children: [] };
     const at = new Date("2026-10-28T06:15:00Z");
     const page = {
@@ -162,6 +158,7 @@ describe("q.* against the real app (fixture corpus)", () => {
     expect(await qc.fetchQuery(q.resourceCatalog())).toEqual({
       tree: [node],
       syncedAt: at.toISOString(),
+      updatedAt: { [node.id]: at.toISOString() },
     });
     expect(await qc.fetchQuery(q.resourcePage(node.id))).toEqual({
       ...page,
@@ -172,10 +169,10 @@ describe("q.* against the real app (fixture corpus)", () => {
     expect((await caught(api.resourcePage("bad-id"))).status).toBe(400);
   });
 
-  it("pages and searches the rules answers of every season", async () => {
-    expect(await api.rules({})).toEqual({ seasons: [], items: [], next: null });
+  it("serves the rules answers by season and number", async () => {
+    expect(await api.ruleOverview()).toEqual({ seasons: [], latest: [] });
     const at = new Date("2026-12-17T09:34:20Z");
-    const answer = (id: number, season: number, question: string) => ({
+    const text = (id: number, season: number) => ({
       id,
       season,
       number: id % 100,
@@ -183,43 +180,34 @@ describe("q.* against the real app (fixture corpus)", () => {
       manual: "规则手册 Rules Manual",
       school: "复旦大学",
       team: "星云EGA",
-      question,
+      question: `伸展尺寸 ${id}`,
       answer: "允许。",
-      questionFiles: [{ name: "图一.png", url: "https://qingflow.com/a.png?signature=x" }],
-      answerFiles: [],
       updatedAt: at,
     });
+    const files = {
+      questionFiles: [{ name: "图一.png", url: "https://qingflow.com/a.png?signature=x" }],
+      answerFiles: [],
+    };
+    const wire = (row: ReturnType<typeof text>) => ({ ...row, updatedAt: at.toISOString() });
     const url = "https://qingflow.com/appView/a/shareView/b";
     await bbs.service.db.insert(ruleSeasons).values([
       { season: 2026, url, syncedAt: at },
       { season: 2027, url, syncedAt: at },
     ]);
-    await bbs.service.db
-      .insert(ruleAnswers)
-      .values([
-        answer(101, 2026, "损耗 100% 时如何处理？"),
-        ...Array.from({ length: 31 }, (_, n) => answer(201 + n, 2027, `伸展尺寸 ${n}`)),
-      ]);
+    const rows = [text(101, 2026), ...Array.from({ length: 6 }, (_, n) => text(201 + n, 2027))];
+    await bbs.service.db.insert(ruleAnswers).values(rows.map((row) => ({ ...row, ...files })));
 
-    const first = await api.rules({});
-    expect(first.seasons.map((season) => season.season)).toEqual([2027, 2026]);
-    expect(first.items).toHaveLength(30);
-    expect(first.items[0]).toEqual({
-      ...answer(231, 2027, "伸展尺寸 30"),
-      updatedAt: at.toISOString(),
-    });
-    expect(first.next).toBe(202);
-    const last = await api.rules({ before: first.next! });
-    expect(last.items.map((item) => item.id)).toEqual([201, 101]);
-    expect(last.next).toBeNull();
-
-    const ids = async (query: Parameters<BbsApi["rules"]>[0]) =>
-      (await api.rules(query)).items.map((item) => item.id);
-    expect(await ids({ season: 2026 })).toEqual([101]);
-    expect(await ids({ q: "100% 星云ega" })).toEqual([101]);
-    expect(await ids({ q: "#31 伸展" })).toEqual([231]);
-    expect(await ids({ q: "伸展", season: 2026 })).toEqual([]);
-    expect((await caught(api.rules({ before: -1 }))).status).toBe(400);
+    const overview = await api.ruleOverview();
+    expect(overview.seasons).toEqual([
+      { season: 2027, url, syncedAt: at.toISOString(), count: 6 },
+      { season: 2026, url, syncedAt: at.toISOString(), count: 1 },
+    ]);
+    expect(overview.latest.map((rule) => rule.id)).toEqual([206, 205, 204, 203, 202]);
+    expect(await api.ruleSeason(2026)).toEqual([wire(rows[0]!)]); // no file links in a season
+    expect(await api.ruleSeason(2025)).toEqual([]);
+    expect(await api.ruleAnswer(2027, 3)).toEqual({ ...wire(text(203, 2027)), ...files });
+    expect(await api.ruleAnswer(2027, 99)).toBeNull();
+    expect((await caught(api.ruleSeason(-1))).status).toBe(400);
   });
 });
 

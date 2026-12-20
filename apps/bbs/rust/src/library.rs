@@ -1,4 +1,4 @@
-//! Corpus reads shared by HTTP and Askama. SQL and Postgres types stop here.
+//! Corpus reads shared by HTTP, MCP and document heads. SQL and Postgres types stop here.
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -94,6 +94,22 @@ pub struct ArticleContent {
     pub body: String,
 }
 
+/// One article in the browser's index: enough to list, group and filter it.
+#[derive(Debug, Serialize)]
+pub struct IndexEntry {
+    /// The forum's post number, which is also our URL.
+    pub id: String,
+    pub title: String,
+    pub season: Option<String>,
+    pub team: Option<String>,
+    pub author: Option<String>,
+    pub at: String,
+    pub tags: Vec<String>,
+    pub summary: Option<String>,
+}
+
+const SUMMARY_CHARS: usize = 90;
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TagCount {
     pub name: String,
@@ -120,6 +136,42 @@ impl Library {
             .execute(&self.pool)
             .await
             .is_ok()
+    }
+
+    /// The archive id of a fetched article, from its forum post number.
+    pub async fn article_by_number(&self, number: &str) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT id FROM articles WHERE source_article_id = $1 AND status = 'fetched'",
+        )
+        .bind(number)
+        .fetch_optional(&self.pool)
+        .await
+    }
+
+    /// Every fetched article in feed order.
+    pub async fn article_index(&self) -> Result<Vec<IndexEntry>, sqlx::Error> {
+        sqlx::query(include_str!("sql/article_index.sql"))
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(|row| {
+                let introduction: Option<String> = row.try_get("introduction")?;
+                let body_head: Option<String> = row.try_get("body_head")?;
+                Ok(IndexEntry {
+                    id: row.try_get("source_article_id")?,
+                    title: row.try_get("title")?,
+                    season: row.try_get("title_season")?,
+                    team: row.try_get("title_team")?,
+                    author: row.try_get("author")?,
+                    at: iso(row.try_get("at")?),
+                    tags: strings(row.try_get("tags")?),
+                    summary: row
+                        .try_get::<Option<String>, _>("tldr")?
+                        .or_else(|| excerpt(introduction.as_deref(), body_head.as_deref()))
+                        .map(|text| truncate(&collapse(&text), SUMMARY_CHARS)),
+                })
+            })
+            .collect()
     }
 
     /// One query, including ordered links/images and ready-AI tldr. Never expose non-fetched rows.

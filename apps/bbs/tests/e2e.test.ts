@@ -86,10 +86,13 @@ describe("bbs end to end (fake issuer, fixture corpus)", () => {
   });
 
   it("the SPA shell is served with the article head injected, 404 for unknown ids", async () => {
-    const known = await t.fetch(`/articles/${first.id}`);
+    const { sourceArticleId: number } = (await (
+      await t.fetch(`/api/articles/${first.id}`)
+    ).json()) as { sourceArticleId: string };
+    const known = await t.fetch(`/article/${number}`);
     expect(known.status).toBe(200);
-    expect(await known.text()).toContain(`/articles/${first.id}">`);
-    const unknown = await t.fetch("/articles/01J0000000000000000000000Z");
+    expect(await known.text()).toContain(`/article/${number}">`);
+    const unknown = await t.fetch("/article/999999999");
     expect(unknown.status).toBe(404);
     expect(unknown.headers.get("content-type")).toContain("text/html");
   });

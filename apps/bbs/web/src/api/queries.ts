@@ -6,7 +6,7 @@
  */
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
-import type { FeedSearch, KbSearch, RankedSearch, RulesSearch } from "../url.ts";
+import type { KbSearch, RankedSearch } from "../url.ts";
 import type { BbsApi } from "./client.ts";
 
 const MIN = 60_000;
@@ -25,25 +25,29 @@ export function createQueries(api: BbsApi) {
         queryFn: () => api.resourcePage(id),
         staleTime: 10 * MIN,
       }),
-    rules: (s: RulesSearch) =>
-      infiniteQueryOptions({
-        queryKey: ["bbs", "rules", s] as const,
-        queryFn: ({ pageParam }) => api.rules({ ...s, before: pageParam }),
-        initialPageParam: undefined as number | undefined,
-        getNextPageParam: (page) => page.next ?? undefined,
-        placeholderData: keepPreviousData,
+    ruleOverview: () =>
+      queryOptions({
+        queryKey: ["bbs", "rule-overview"] as const,
+        queryFn: () => api.ruleOverview(),
         staleTime: 10 * MIN,
-        gcTime: 15 * MIN,
       }),
-    feed: (s: FeedSearch) =>
-      infiniteQueryOptions({
-        queryKey: ["bbs", "feed", s] as const,
-        queryFn: ({ pageParam }) => api.articles({ ...s, cursor: pageParam }),
-        initialPageParam: undefined as string | undefined,
-        getNextPageParam: (page) => page.nextCursor ?? undefined,
-        placeholderData: keepPreviousData, // a tab click re-renders over the previous rows, never an empty page
+    ruleSeason: (season: number) =>
+      queryOptions({
+        queryKey: ["bbs", "rule-season", season] as const,
+        queryFn: () => api.ruleSeason(season),
         staleTime: 10 * MIN,
-        gcTime: 15 * MIN, // returning from an article must not collapse the list
+      }),
+    ruleAnswer: (season: number, number: number) =>
+      queryOptions({
+        queryKey: ["bbs", "rule-answer", season, number] as const,
+        queryFn: () => api.ruleAnswer(season, number),
+        staleTime: 10 * MIN,
+      }),
+    articleIndex: () =>
+      queryOptions({
+        queryKey: ["bbs", "article-index"] as const,
+        queryFn: () => api.articleIndex(),
+        staleTime: 10 * MIN,
       }),
     search: (s: RankedSearch & { q: string }) =>
       infiniteQueryOptions({
@@ -65,12 +69,6 @@ export function createQueries(api: BbsApi) {
         queryKey: ["bbs", "ai", id] as const,
         queryFn: () => api.ai(id),
         staleTime: 30 * MIN,
-      }),
-    tags: () =>
-      queryOptions({
-        queryKey: ["bbs", "tags"] as const,
-        queryFn: () => api.tags(),
-        staleTime: 5 * MIN,
       }),
     kbBrowse: (s: KbSearch) =>
       queryOptions({

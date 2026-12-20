@@ -43,20 +43,16 @@ export const entityListQuery = z.object({
   limit: limit(500, 200),
 });
 
-const positiveInt = z.coerce.number().int().min(1);
-
-export const ruleQuery = z.object({
-  season: positiveInt.max(2_147_483_647).optional(),
-  q: z.string().trim().max(200).optional(),
-  before: positiveInt.optional(),
-});
+const positiveInt = z.coerce.number().int().min(1).max(2_147_483_647);
+export const ruleSeasonParam = z.object({ season: positiveInt });
+export const ruleAnswerParam = z.object({ season: positiveInt, number: positiveInt });
 
 export const contentQuery = z.object({
   format: z.enum(["text", "markdown", "html"]).default("text"),
 });
 
-/** 26 Crockford base32 characters. Rejecting here is what makes `ArticleId` a real brand. */
-export const articleIdParam = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/i);
+/** An archive ULID, or the forum's own post number. */
+export const articleIdParam = z.string().regex(/^(?:[0-9A-HJKMNP-TV-Z]{26}|[1-9]\d{0,18})$/i);
 
 /** `/kb/entities/:name` accepts a display name or a key; `entityKey()` normalises either. */
 export const entityNameParam = z.string().min(1).max(200);

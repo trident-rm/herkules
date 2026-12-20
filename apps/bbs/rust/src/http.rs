@@ -8,7 +8,7 @@ use axum::{
     http::HeaderMap,
     http::{StatusCode, header},
     middleware::{self, Next},
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use serde::Deserialize;
@@ -19,7 +19,7 @@ use crate::{
     feed::{FeedError, FeedQuery},
     kb::{EntityQuery, KbQuery, entity_key},
     library::{ContentFormat, Library, article_id},
-    reader, resources, rules,
+    resources, rules,
     search::SearchError,
 };
 
@@ -27,7 +27,6 @@ use crate::{
 pub struct AppState {
     pub library: Library,
     pub app_origin: String,
-    pub stylesheet: Option<String>,
     pub auth: Option<Arc<crate::session::Auth>>,
     pub refresh_pool: Option<sqlx::PgPool>,
 }
@@ -49,13 +48,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/status", get(status))
         .route("/api/resources", get(resource_catalog))
         .route("/api/resources/{id}", get(resource_page))
-        .route("/api/rules", get(rule_answers))
+        .route("/api/rules", get(rule_overview))
+        .route("/api/rules/{season}", get(rule_season))
+        .route("/api/rules/{season}/{number}", get(rule_answer))
+        .route("/api/article-index", get(article_index))
         .route("/api/articles/{id}/head", get(head))
         .route("/api/articles/{id}", get(article))
         .route("/api/articles/{id}/content", get(content))
         .route("/api/articles/{id}/ai", get(ai))
         .route("/api/tags", get(tags))
-        .route("/articles/{id}", get(article_page))
         .fallback(|| async { error(StatusCode::NOT_FOUND, "not_found", "no such route") })
         .layer(middleware::from_fn_with_state(state.clone(), api_auth));
     if let Some(auth) = &state.auth {
@@ -267,16 +268,10 @@ pub enum ApiError {
     Search(SearchError),
     Missing,
     Database(sqlx::Error),
-    Render(askama::Error),
 }
 impl From<sqlx::Error> for ApiError {
     fn from(e: sqlx::Error) -> Self {
         Self::Database(e)
-    }
-}
-impl From<askama::Error> for ApiError {
-    fn from(e: askama::Error) -> Self {
-        Self::Render(e)
     }
 }
 impl IntoResponse for ApiError {
@@ -295,7 +290,7 @@ impl IntoResponse for ApiError {
             Self::InvalidRules => error(
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
-                "invalid rules query",
+                "invalid season or number",
             ),
             Self::Feed(FeedError::InvalidQuery) => error(
                 StatusCode::BAD_REQUEST,
@@ -320,14 +315,6 @@ impl IntoResponse for ApiError {
                     "internal error",
                 )
             }
-            Self::Render(e) => {
-                tracing::error!(error = %e, "reader render failed");
-                error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "internal",
-                    "internal error",
-                )
-            }
         }
     }
 }
@@ -338,8 +325,22 @@ fn error(status: StatusCode, code: &str, description: &str) -> Response {
     )
         .into_response()
 }
-fn id(path: Result<Path<String>, PathRejection>) -> Result<String, ApiError> {
-    article_id(&path.map_err(|_| ApiError::Invalid)?.0).ok_or(ApiError::Invalid)
+/// An archive id as given, or the archive id behind a forum post number.
+async fn article_ref(
+    library: &Library,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<String, ApiError> {
+    let Path(raw) = path.map_err(|_| ApiError::Invalid)?;
+    if let Some(id) = article_id(&raw) {
+        return Ok(id);
+    }
+    if !resources::valid_id(&raw) {
+        return Err(ApiError::Invalid);
+    }
+    library
+        .article_by_number(&raw)
+        .await?
+        .ok_or(ApiError::Missing)
 }
 
 async fn health(State(state): State<AppState>) -> Response {
@@ -373,15 +374,35 @@ async fn resource_page(
     Ok(Json(page.ok_or(ApiError::Missing)?))
 }
 
-async fn rule_answers(
+async fn rule_overview(State(state): State<AppState>) -> Result<Json<rules::Overview>, ApiError> {
+    Ok(Json(rules::overview(state.library.pool()).await?))
+}
+
+async fn rule_season(
     State(state): State<AppState>,
-    query: Result<Query<rules::Query>, QueryRejection>,
-) -> Result<Json<rules::Answers>, ApiError> {
-    let Query(query) = query.map_err(|_| ApiError::InvalidRules)?;
-    if !query.valid() {
+    path: Result<Path<i32>, PathRejection>,
+) -> Result<Json<Vec<rules::Answer>>, ApiError> {
+    let Path(season) = path.map_err(|_| ApiError::InvalidRules)?;
+    if season < 1 {
         return Err(ApiError::InvalidRules);
     }
-    Ok(Json(rules::answers(state.library.pool(), &query).await?))
+    Ok(Json(rules::season(state.library.pool(), season).await?))
+}
+
+async fn rule_answer(
+    State(state): State<AppState>,
+    path: Result<Path<(i32, i32)>, PathRejection>,
+) -> Result<Json<rules::Detail>, ApiError> {
+    let Path((season, number)) = path.map_err(|_| ApiError::InvalidRules)?;
+    if season < 1 || number < 1 {
+        return Err(ApiError::InvalidRules);
+    }
+    let answer = rules::answer(state.library.pool(), season, number).await?;
+    Ok(Json(answer.ok_or(ApiError::Missing)?))
+}
+
+async fn article_index(State(state): State<AppState>) -> Result<Response, ApiError> {
+    Ok(Json(json!({ "items": state.library.article_index().await? })).into_response())
 }
 
 async fn feed(
@@ -472,7 +493,7 @@ async fn head(
     Ok(Json(
         state
             .library
-            .head(&id(path)?)
+            .head(&article_ref(&state.library, path).await?)
             .await?
             .ok_or(ApiError::Missing)?,
     )
@@ -500,7 +521,7 @@ async fn article(
 ) -> Result<Response, ApiError> {
     let article = state
         .library
-        .article(&id(path)?)
+        .article(&article_ref(&state.library, path).await?)
         .await?
         .ok_or(ApiError::Missing)?;
     if let Some(pool) = &state.refresh_pool
@@ -521,7 +542,7 @@ async fn content(
     path: Result<Path<String>, PathRejection>,
     query: Result<Query<ContentQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
-    let id = id(path)?;
+    let id = article_ref(&state.library, path).await?;
     let format = query.map_err(|_| ApiError::Invalid)?.format;
     let content = state
         .library
@@ -549,7 +570,7 @@ async fn ai(
     Ok(Json(
         state
             .library
-            .ai(&id(path)?)
+            .ai(&article_ref(&state.library, path).await?)
             .await?
             .ok_or(ApiError::Missing)?,
     )
@@ -558,55 +579,6 @@ async fn ai(
 
 async fn tags(State(state): State<AppState>) -> Result<Response, ApiError> {
     Ok(Json(state.library.tags().await?).into_response())
-}
-
-async fn article_page(
-    State(state): State<AppState>,
-    path: Result<Path<String>, PathRejection>,
-) -> Response {
-    let result = async {
-        let article = state
-            .library
-            .article(&id(path)?)
-            .await?
-            .ok_or(ApiError::Missing)?;
-        // An unavailable AI panel must not prevent reading the article.
-        let ai = match state.library.ai(&article.id).await {
-            Ok(ai) => ai,
-            Err(error) => {
-                tracing::warn!(error = %error, "reader AI panel unavailable");
-                None
-            }
-        };
-        Ok::<_, ApiError>(reader::render(
-            &article,
-            ai.as_ref(),
-            &state.app_origin,
-            state.stylesheet.as_deref(),
-        )?)
-    }
-    .await;
-    let (status, html) = match result {
-        Ok(html) => (StatusCode::OK, html),
-        Err(ApiError::Invalid | ApiError::Missing) => (
-            StatusCode::NOT_FOUND,
-            reader::error_page("找不到文章", "这篇文章不存在或尚未公开。"),
-        ),
-        Err(error) => {
-            // Log through the same error path without exposing database details in HTML.
-            let _ = error.into_response();
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                reader::error_page("暂时无法加载", "请稍后重试。"),
-            )
-        }
-    };
-    (status, [
-        (header::CACHE_CONTROL, "no-store"),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (header::REFERRER_POLICY, "no-referrer"),
-        (header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'self'; img-src https: http: data:; media-src https: http:; frame-src https:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"),
-    ], Html(html)).into_response()
 }
 
 #[cfg(test)]
@@ -625,7 +597,6 @@ mod tests {
                     .unwrap(),
             ),
             app_origin: "https://bbs.example".into(),
-            stylesheet: None,
             auth: None,
             refresh_pool: None,
         });
@@ -646,6 +617,10 @@ mod tests {
                 400,
             ),
             ("/articles/not-an-id", 404),
+            ("/api/articles/0123", 400),
+            ("/api/rules/x", 400),
+            ("/api/rules/0", 400),
+            ("/api/rules/2027/0", 400),
             ("/api/me", 503),
             ("/mcp", 404),
         ] {

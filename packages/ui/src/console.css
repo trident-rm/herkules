@@ -1,13 +1,12 @@
 /*
- * The console look, first built for the AI portal, now shared by herkules.dev.
+ * The console look, first built for the AI portal, now shared by herkules.dev and bbs.
  * It keeps the shadcn primitives and the token names they read from theme.css,
  * and replaces the token values: neutral greys, one blue accent, sans headings
  * and a 14px root so every rem-sized primitive gets denser. Dark is written
  * twice for the same reason as in theme.css.
  *
- * An app opts in by importing this file instead of theme.css. bbs still reads
- * theme.css alone; once it moves over, these values replace theme.css's and
- * this file goes away.
+ * An app opts in by importing this file instead of theme.css. Every app now
+ * does, so these values can replace theme.css's and this file can go away.
  */
 @import "./theme.css";
 

@@ -11,7 +11,6 @@ herkules-feishu = { path = "../../../packages/feishu-rust" }
 uuid = { version = "1", features = ["v4"] }
 herkules-auth = { path = "../../../packages/auth-rust" }
 base64 = "0.23"
-askama = "0.16.1"
 axum = "0.8.9"
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }

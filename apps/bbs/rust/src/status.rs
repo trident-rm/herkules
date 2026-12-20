@@ -29,7 +29,7 @@ impl Library {
         )
     }
     pub async fn head(&self, id: &str) -> Result<Option<Value>, sqlx::Error> {
-        let r=sqlx::query("SELECT title,introduction,substr(body_text,1,300) AS body_head,author,published_at,(SELECT url FROM article_images WHERE article_id=articles.id ORDER BY position LIMIT 1) AS image FROM articles WHERE id=$1 AND status='fetched'").bind(id).fetch_optional(self.pool()).await?;
+        let r=sqlx::query("SELECT source_article_id,title,introduction,substr(body_text,1,300) AS body_head,author,published_at,(SELECT url FROM article_images WHERE article_id=articles.id ORDER BY position LIMIT 1) AS image FROM articles WHERE id=$1 AND status='fetched'").bind(id).fetch_optional(self.pool()).await?;
         let Some(r) = r else {
             return Ok(None);
         };
@@ -37,7 +37,7 @@ impl Library {
         let intro = r.try_get::<Option<String>, _>("introduction")?;
         let body = r.try_get::<Option<String>, _>("body_head")?;
         Ok(Some(
-            json!({"description":excerpt(intro.as_deref(),body.as_deref()).unwrap_or_else(|| title.clone()),"title":title,"path":format!("/articles/{id}"),"type":"article","image":r.try_get::<Option<String>,_>("image")?,"publishedAt":r.try_get::<Option<DateTime<Utc>>,_>("published_at")?.map(iso),"author":r.try_get::<Option<String>,_>("author")?}),
+            json!({"description":excerpt(intro.as_deref(),body.as_deref()).unwrap_or_else(|| title.clone()),"title":title,"path":format!("/article/{}",r.try_get::<String,_>("source_article_id")?),"type":"article","image":r.try_get::<Option<String>,_>("image")?,"publishedAt":r.try_get::<Option<DateTime<Utc>>,_>("published_at")?.map(iso),"author":r.try_get::<Option<String>,_>("author")?}),
         ))
     }
     pub async fn entity_head(&self, key: &str) -> Result<Option<Value>, sqlx::Error> {

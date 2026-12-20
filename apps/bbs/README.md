@@ -2,7 +2,7 @@
 
 `@herkules/bbs` is the archive and search application at `https://bbs.herkules.dev`.
 The production `bbs-web` image runs Rust Axum for the API, MCP, browser OAuth,
-Askama article reader and Vite-built React assets. It stores the corpus in its
+and the Vite-built React frontend. It stores the corpus in its
 own Postgres database. The crawler now has a Rust `work` command in the same
 image; the Node `bbs` image retains the crawler for rollback and owns migrations,
 import/rederivation and a bot rollback target. Production worker selection is coordinated
@@ -11,7 +11,7 @@ in `herkules-infra`.
 The Node `bbs` image also retains supervised Rust/Hono hybrid serving for rollback.
 Rust implements the crawler and its transactional corpus writer, with fixture
 parity checks; production worker cutover requires the matching infrastructure
-image promotion. Complete SSR navigation and import/rederivation remain pending; the Rust bot
+image promotion. Import/rederivation remains pending; the Rust bot
 implementation awaits its separate production image switch. See the [migration sequence](MIGRATION.md) and
 [Rust run/test instructions](rust/README.md). Better Auth remains the identity
 service.
@@ -144,7 +144,7 @@ All ten tools are read-only and served by the same library layer as the REST API
 
 ## Rules and resources mirror
 
-`/resources` browses Rulebooks, Event Products and Technical Assessment. BBS serves sanitized
+`/wiki/20204847` browses Rulebooks, Event Products and Technical Assessment. BBS serves sanitized
 page bodies from Postgres and links to RoboMaster's original files and pages. It stores the wiki
 tree in `resource_catalog` and page bodies in `resource_pages`.
 [RoboMaster Rules/Resources Hub](https://bbs.robomaster.com/wiki/20204847)
@@ -162,7 +162,7 @@ manual check, stop the daemon first and run `herkules-bbs work --resources-once`
 
 ## Rules Q&A mirror
 
-`/rules` searches the organizers' published rules answers for the 2025, 2026 and 2027 seasons.
+`/rules` browses the organizers' published rules answers for the 2025, 2026 and 2027 seasons.
 Postgres stores them in `rule_answers`, and `rule_seasons` records the last complete read of each
 panel. Each answer links to its record on the official panel:
 [2027](https://qingflow.com/appView/g79clgn1kk02/shareView/g79clh9dkk02),
@@ -195,12 +195,25 @@ To run a manual check, stop the daemon first and run `herkules-bbs work --rules-
 
 Do not work around source blocking. If the deployed Hong Kong host cannot fetch both required public forum endpoints with the configured user agent, or the fixed policy still causes sustained 403 or 429 responses, stop the worker and reassess the source and deployment location. The relevant boundaries are in `src/source/robomaster.ts`, `src/source/http.ts`, and `src/guard/policy.ts`.
 
+## URLs
+
+Paths match the official forum's, so an official link works here with only the host changed:
+`/article/{forum post number}`, `/wiki/20204847` and `/wiki/20204847/{page}`. Pasting an official
+link into the search box does the same. Rules answers are at `/rules/{season}/{number}`.
+`/articles/{archive id}` and `/resources[/{page}]`, which earlier bot messages link to, redirect
+with a 308.
+
+`GET /api/article-index` returns every article's title, team, tags and a short summary, and
+`GET /api/rules/{season}` a whole season of answers. The browser filters both itself. Attachment
+links are left out of the season because they are long and expire daily; `GET
+/api/rules/{season}/{number}` has them.
+
 ## Page rendering
 
 The SPA is static. Optional Cloudflare delivery serves ordinary documents and
-public client files; API/OAuth and the entire `/articles*` and `/kb*` prefixes stay
-on the origin. See [edge delivery](https://github.com/trident-rm/herkules-infra/blob/main/tools/deploy/cloudflare/README.md).
-The server injects `<title>`, description, canonical and `og:*` for `/articles/:id` and `/kb/:name` (`src/spa/head.ts`, `src/spa/static.ts`, the marker block in `web/index.html`). That is what Feishu and WeChat link cards need; Baidu indexing of article bodies is not a goal.
+public client files; API/OAuth and every prefix with injected metadata, 404s or redirects
+(`/article*`, `/wiki*`, `/rules*`, `/resources*`, `/kb*`) must stay on the origin. See [edge delivery](https://github.com/trident-rm/herkules-infra/blob/main/tools/deploy/cloudflare/README.md).
+The server injects `<title>`, description, canonical and `og:*` for articles, documents, rules answers and KB entries (`src/spa/head.ts`, `src/spa/static.ts`, the marker block in `web/index.html`). That is what Feishu and WeChat link cards need; Baidu indexing of article bodies is not a goal.
 
 TanStack Start was evaluated on 2026-08-28 and not adopted. Measured on the repo's toolchain (vite-plus 0.3.0 = Vite 8.2.2/Rolldown, Node 24, TypeScript 7): `@tanstack/react-start@1.168.49` builds and serves without Nitro, with Hono as the outer server, at about 90 MB RSS and 7 ms per server-rendered request; `vp dev` works; none of the open Vite 8 issues reproduced. It is still a release candidate patched every few days and its document handler cannot run under Vitest. Nothing the product lacks justifies that dependency.
 

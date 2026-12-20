@@ -2,7 +2,7 @@
  * Smoke renders of the reader's leaves. `.ts` with `createElement` rather than
  * `.tsx`: the package's `test.include` is `web/tests/**\/*.test.ts`.
  *
- * Only the router-free leaves are here. `ArticlePage`, `Prose`, `ReaderSidebar`
+ * Only the router-free leaves are here. `ArticlePage`, `Prose`
  * and `KbPanel`'s entity chips need a router or a DOM and are covered by
  * `contract.test.ts` / manual review instead (see the report).
  */
@@ -130,7 +130,7 @@ describe("KbPanelBody", () => {
 });
 
 describe("Resources", () => {
-  it("renders external links with rel=noopener and lists image captions", () => {
+  it("renders external links with rel=noopener", () => {
     const links = [
       {
         url: "https://github.com/a/b",
@@ -140,16 +140,14 @@ describe("Resources", () => {
         position: 0,
       },
     ] as unknown as ArticleDTO["links"];
-    const images = [{ url: "https://cdn/1.png", alt: "云台", position: 0 }] as ArticleDTO["images"];
-    const html = renderToString(createElement(Resources, { links, images }));
+    const html = renderToString(createElement(Resources, { links }));
     expect(html).toContain("仓库"); // linkKindText("repository")
     expect(html).toContain("github.com/a/b");
     expect(html).toContain('rel="noopener noreferrer nofollow"');
-    expect(html).toContain("云台");
   });
 
-  it("renders nothing when the article has neither links nor images", () => {
-    expect(renderToString(createElement(Resources, { links: [], images: [] }))).toBe("");
+  it("renders nothing when the article has no links", () => {
+    expect(renderToString(createElement(Resources, { links: [] }))).toBe("");
   });
 });
 

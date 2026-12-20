@@ -11,17 +11,17 @@ import { usePageTitle } from "../shell/usePageTitle.ts";
 export function AboutPage() {
   usePageTitle("关于");
   return (
-    <div className="page">
-      <h1 className="page-title">关于 RM 文库</h1>
-      <p className="lede">
+    <div className="screen [--measure:760px] [&_h2]:mt-7 [&_h2]:mb-1.5 [&_h2]:text-[15px] [&_h2]:font-semibold [&_p]:leading-[1.8] [&_p]:text-ink-2">
+      <h1 className="screen-title mb-2">关于 RM 文库</h1>
+      <p>
         这是一个非官方、独立实现的 RoboMaster
         开发者社区文章归档，目标是让队伍更快找到并读懂别人已经公开的方案。
       </p>
 
       <h2>这里有什么</h2>
       <p>
-        社区公开文章的正文、标签、图片与资源链接的一份副本，按发布时间排列；每篇文章附带一份 AI
-        概览与结构化的知识库字段（参数、取舍、踩坑），可以按条目跨文章比较。 导入批次与规模在
+        社区公开文章的正文、标签、图片与资源链接的一份副本，每篇文章附带一份 AI
+        概览与结构化的知识库字段（参数、取舍、踩坑），可以按条目跨文章比较。 归档规模在
         <Link to="/status">状态</Link>页。
       </p>
 
@@ -30,7 +30,7 @@ export function AboutPage() {
         搜索把你输入的内容切成若干片段，每个片段都要在文章里出现（是「与」不是「或」），再按匹配的密集程度排序，命中处在结果里高亮。
         因为匹配的是子串而不是词，所以不需要分词，<code>底盘功率</code> 和 <code>PID</code>{" "}
         一样能查；代价是极短的片段会命中得过宽。
-        标题、全文、知识库三个范围只改变检索的字段，排序规则相同。想按时间而不是相关度看，回到文章列表用同样的筛选即可。
+        标题、全文、知识库三个范围只改变检索的字段，排序规则相同。
       </p>
 
       <h2>接入 AI 助手（MCP）</h2>

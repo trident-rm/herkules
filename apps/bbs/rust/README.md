@@ -1,6 +1,6 @@
 # BBS Rust service
 
-Incremental BBS migration to Rust, Askama SSR and Vite-built static assets. The `bbs-web` image runs only Rust and serves the existing Vite-built browser frontend alongside native REST/MCP/OAuth and the Askama reader. The same Rust image can also run the corpus crawler with `work`. The existing `bbs` image retains Node migrations, import/rederivation, a bot rollback target and a compatible crawler rollback target. See the [migration sequence](../MIGRATION.md) for scope and cutover gates.
+Incremental BBS migration to Rust. The `bbs-web` image runs only Rust and serves the Vite-built browser frontend alongside native REST/MCP/OAuth. The same Rust image can also run the corpus crawler with `work`. The existing `bbs` image retains Node migrations, import/rederivation, a bot rollback target and a compatible crawler rollback target. See the [migration sequence](../MIGRATION.md) for scope and cutover gates.
 
 ## Run
 
@@ -16,7 +16,7 @@ WEB_DIR="$PWD/apps/bbs/dist/client" \
 cargo run -p herkules-bbs --locked
 ```
 
-Use a corpus already migrated by the existing BBS service. Rust neither creates the database nor runs migrations. It supports Postgres, not PGlite. Without `WEB_DIR`, the SSR preview renders unstyled HTML; with it, startup requires a valid Vite manifest and SSR stylesheet. `APP_ORIGIN` controls canonical URLs and must be an HTTP(S) origin.
+Use a corpus already migrated by the existing BBS service. Rust neither creates the database nor runs migrations. It supports Postgres, not PGlite. Without `WEB_DIR` it serves only the API; with it, startup requires the built `index.html`. `APP_ORIGIN` controls canonical URLs and must be an HTTP(S) origin.
 
 ### Default local setup uses PGlite
 
@@ -67,16 +67,17 @@ The importer replaces the target corpus. Keep this URL pointing to the separate 
 | `/api/articles/{id}/head`                                | Lightweight article metadata for the existing Node head presenter       |
 | `/api/kb/entities/{name}/head`                           | Entity metadata; optional `key` query as above                          |
 | `/healthz`                                               | Database read readiness                                                 |
-| `/api/articles/{id}`                                     | Existing article DTO, fetched rows only                                 |
+| `/api/articles/{id}`                                     | Existing article DTO, by archive id or forum post number                |
 | `/api/articles/{id}/content?format=text\|markdown\|html` | Existing content fallback and `X-Content-Format` contract               |
 | `/api/articles/{id}/ai`                                  | Normalized overview, specifications, image captions and AI status       |
 | `/api/tags`                                              | Existing tag/group counts and ordering                                  |
-| `/articles/{id}`                                         | Askama article reader preview with full body and metadata               |
+| `/api/article-index`                                     | Every fetched article as a compact row, newest first                    |
+| `/api/rules`, `/api/rules/{season}[/{number}]`           | Season list with latest answers; one season; one answer with its files  |
+| `/article/{number}`, `/wiki/…`, `/rules/…`, `/kb/{name}` | The SPA document with that page's metadata, or a 404                    |
+| `/articles/{id}`, `/resources[/{id}]`                    | 308 to the current path                                                 |
 | `/assets/*`                                              | Vite build assets when `WEB_DIR` is set                                 |
 
-Corpus reads are anonymous, matching the existing application. Without native authentication configuration, this process is a read adapter and SSR preview: MCP is unavailable and authenticated requests fail closed. Keep this mode on loopback or the private service network. The reader now includes a sticky desktop sidebar with a table of contents, AI overview, specifications and resources. On narrow screens, anchor controls reach the same sections; specifications use native disclosures. The React mobile sheet, lightbox and active-heading indicator are still pending, along with feed/search/knowledge-base SSR and account pages. See the [frontend direction](../MIGRATION.md#frontend-direction) for the React widget plan.
-
-Askama escapes metadata and plain-text fallback bodies. Only stored `content_html` is rendered as HTML: the existing corpus writer owns sanitization. The page sets a script-free CSP, `no-store`, `nosniff` and `no-referrer`.
+Corpus reads are anonymous, matching the existing application. Without native authentication configuration, this process is a read adapter: MCP is unavailable and authenticated requests fail closed. Keep this mode on loopback or the private service network.
 
 ## Delegate existing API and MCP reads
 
@@ -88,7 +89,7 @@ BBS_RUST_READ_ORIGIN=http://127.0.0.1:3203
 
 Both services must point at the same Postgres corpus. The entity and entity-head adapter query keys work in both anonymous and native-auth Rust modes; already-normalized keys are preserved exactly, including Unicode lowercase expansions. The `Library` adapter delegates all twelve corpus read methods, including both head metadata methods. Node still owns API validation and presentation, OAuth/session checks, MCP transport and token validation, admission, article-refresh hooks, migrations, crawler and bot. Delegation requires `SEARCH_INDEX=trgm`; both Node configuration and Rust startup reject another search index. It sends no browser cookies or bearer tokens to Rust. Upstream errors fail the request; they do not silently switch back to Node. Remove the variable and restart Node to restore all original reads.
 
-This adapter option does not change browser page routing. The separate `bbs-web` image serves the complete web surface directly; full Askama navigation and richer reader widgets remain later UI increments.
+This adapter option does not change browser page routing. The separate `bbs-web` image serves the complete web surface directly.
 
 ## Native REST, MCP and browser OAuth
 
@@ -125,11 +126,8 @@ gracefully. Vite and Node run only in the build stages.
 
 With `WEB_DIR`, Rust validates and loads the SPA document at startup, serves
 `/assets/*` with immutable caching, and public fonts/favicon/robots with one-hour
-caching. Missing assets never fall through to HTML. Browser feed/search/KB/tags/
-status/account routes use the existing React SPA document with `no-cache`; KB
-entity routes retain escaped metadata and unknown-entity 404s. Article documents
-continue to use Askama. This removes the frontend server runtime without claiming
-complete feed/KB SSR migration.
+caching. Missing assets never fall through to HTML. Browser routes use the React
+SPA document with `no-cache`; detail pages add escaped metadata and answer 404 for unknown ones.
 
 Before starting Rust, run the existing Node image's `migrate` command as a separate
 one-shot preparation job. It applies the authoritative Drizzle history and
@@ -160,7 +158,7 @@ and cap at 100. Queries use the existing folded `article_search` and `kb_search`
 documents, AND at most eight literal substring terms, and keep date order.
 Cursors use the same base64url JSON tuple as Node, so pages can cross the adapter
 boundary. Invalid cursors preserve the `invalid_cursor` 400 envelope. Every read
-filters out non-fetched articles. The browser feed is served as the existing Vite SPA; Askama feed rendering remains pending.
+filters out non-fetched articles.
 
 ## Ranked search and KB contracts
 
@@ -258,7 +256,7 @@ BBS_RUST_TEST_POSTGRES=postgres://bbs_test:password@localhost/postgres \
 vp run "@herkules/bbs#test:rust:parity"
 ```
 
-The parity task builds web assets and Rust, creates a uniquely named database, runs the existing migration and fixture loader, compares both implementations on the same rows, checks rendered HTML and CSS, native REST/MCP contracts, cookie interoperability, concurrency/outage behavior, and login/refresh/revocation against a disposable real Better Auth issuer with fake GitHub; stops Rust, and drops only its own database. It does not use the existing corpus database. CI runs parity against Postgres 18; `vp run ready` includes Rust formatting, Clippy and unit tests plus the existing JavaScript checks.
+The parity task builds web assets and Rust, creates a uniquely named database, runs the existing migration and fixture loader, compares both implementations on the same rows, checks document heads and redirects, native REST/MCP contracts, cookie interoperability, concurrency/outage behavior, and login/refresh/revocation against a disposable real Better Auth issuer with fake GitHub; stops Rust, and drops only its own database. It does not use the existing corpus database. CI runs parity against Postgres 18; `vp run ready` includes Rust formatting, Clippy and unit tests plus the existing JavaScript checks.
 
 CI also builds both actual release images and runs `sh tools/images/bbs-web.test.sh`
 against a disposable Postgres container. It checks preparation, health, browser

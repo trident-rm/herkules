@@ -1,167 +1,228 @@
-import { Badge } from "@herkules/ui/components/badge";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { ExternalLink } from "lucide-react";
+import { Fragment, useCallback, useMemo, useState, type ReactNode } from "react";
 
 import type { ArticleDTO } from "../../../src/api/dto.ts";
+import { Byline, fromSummary } from "../articles/ArticleRow.tsx";
+import { articlesOf, type Article } from "../articles/model.ts";
 import { hasContent } from "../lib/ai.ts";
 import { formatCount, formatDate } from "../lib/format.ts";
+import { FORUM } from "../lib/official.ts";
 import { articleRoute } from "../routes.tsx";
+import { CHIP, Typed } from "../shell/facets.tsx";
 import { NotFound } from "../shell/NotFound.tsx";
 import { usePageTitle } from "../shell/usePageTitle.ts";
-import { groupOf } from "../url.ts";
 import { AiOverview } from "./AiOverview.tsx";
 import { KbPanel } from "./KbPanel.tsx";
 import { Lightbox } from "./Lightbox.tsx";
 import { Prose } from "./Prose.tsx";
 import { prepareProse, type Heading } from "./prose.ts";
-import { ReaderSidebar, type SidebarSection } from "./ReaderSidebar.tsx";
 import "./reader.css";
 import { Resources } from "./Resources.tsx";
 import { Toc, useActiveHeading } from "./Toc.tsx";
 
 /** A stable empty array: `useActiveHeading`'s effect keys off identity. */
 const NO_HEADINGS: readonly Heading[] = [];
-
-/** A season / team box in the eyebrow row. */
-const BOX =
-  "rounded-[3px] border border-line bg-surface px-2 text-[12.5px] leading-[22px] whitespace-nowrap text-ink-2";
+const MORE = 5;
 
 export function ArticlePage() {
   const { id } = articleRoute.useParams();
   const { q } = articleRoute.useRouteContext();
   const { data: article } = useSuspenseQuery(q.article(id)); // the loader already ensured it
-  const { data: ai, isError: aiFailed } = useQuery(q.ai(id)); // prefetched by the loader on real navigations
-  const prose = useMemo(() => (article ? prepareProse(article) : null), [article]);
-  // The server injects `title` (src/library/articles.ts getHead), not `titleParts.topic`;
-  // the same string here is what keeps the first paint's <title> from flickering.
+  // The server injects `title`, not `titleParts.topic`; the same string here
+  // keeps the first paint's <title> from flickering.
   usePageTitle(article?.title ?? null);
+  if (!article) {
+    return <NotFound title="本站没有收录这篇文章" official={`${FORUM}/article/${id}`} />;
+  }
+  return <Reader key={id} id={id} article={article} />;
+}
 
-  const headings = prose?.headings ?? NO_HEADINGS;
+function Reader({ id, article }: { id: string; article: ArticleDTO }) {
+  const { q } = articleRoute.useRouteContext();
+  const { tab } = articleRoute.useSearch();
+  const { data: ai } = useQuery(q.ai(id)); // prefetched by the loader on real navigations
+  const prose = useMemo(() => prepareProse(article), [article]);
+  const summary = useMemo(() => fromSummary(article), [article]);
+  const overview = ai?.status === "ready" && ai.overview ? ai : null;
+  const reading = tab !== "ai";
+
+  const headings = reading ? prose.headings : NO_HEADINGS;
   const activeId = useActiveHeading(headings);
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null);
-  const navigate = useNavigate();
-  const onNavigate = useCallback(
-    (path: string) => {
-      // `prepareProse` only ever writes `/articles/{id}` hrefs, so the tail is the id.
-      void navigate({ to: "/articles/$id", params: { id: path.slice("/articles/".length) } });
-    },
-    [navigate],
-  );
   const onImage = useCallback((src: string, alt: string) => setImage({ src, alt }), []);
 
-  if (!article || !prose) return <NotFound what="article" />; // null is data: the server said 404
-
-  const { titleParts } = article;
-  const deck = prose.deck && prose.deck !== titleParts.topic ? prose.deck : null;
-  const hasEyebrow = Boolean(titleParts.season ?? titleParts.team) || titleParts.labels.length > 0;
-
-  const sections: SidebarSection[] = [];
-  if (headings.length >= 2) {
-    sections.push({
-      id: "toc",
-      label: "目录",
-      node: <Toc headings={headings} activeId={activeId} />,
-    });
-  }
-  // `undefined` is "the AI read has not answered yet" (it is a plain query, not
-  // a suspense one); `null` is the server's 404, which is an answer.
-  if (ai !== undefined || aiFailed) {
-    sections.push({
-      id: "ai",
-      label: "AI 概览",
-      node: ai ? (
-        <AiOverview ai={ai} />
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {aiFailed ? "AI 概览加载失败。" : "无 AI 概览。"}
-        </p>
-      ),
-    });
-  }
-  if (ai?.status === "ready" && ai.kb && hasContent(ai.kb)) {
-    sections.push({ id: "kb", label: "规格", node: <KbPanel kb={ai.kb} /> });
-  }
-  if (article.links.length > 0 || article.images.length > 0) {
-    sections.push({
-      id: "resources",
-      label: "资源",
-      node: <Resources links={article.links} images={article.images} />,
-    });
-  }
-
   return (
-    <div className="page [--measure:1240px] max-lg:pb-24 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-14">
-      <article className="flex min-w-0 max-w-[780px] flex-col">
-        {hasEyebrow && (
-          <div className="eyebrow flex flex-wrap items-center gap-1.5">
-            {titleParts.season && (
-              <span className={`${BOX} font-mono tracking-[0.03em] tabular-nums`}>
-                {titleParts.season}
-              </span>
-            )}
-            {titleParts.team && <span className={BOX}>{titleParts.team}</span>}
-            {titleParts.labels.map((label) => (
-              <span
-                className="font-mono text-[11.5px] tracking-[0.02em] whitespace-nowrap text-muted-foreground"
-                key={label}
-              >
-                {label}
-              </span>
-            ))}
-          </div>
+    <div className="screen grid grid-cols-1 items-start gap-x-12 gap-y-8 [--measure:1160px] xl:grid-cols-[minmax(0,760px)_minmax(0,280px)]">
+      <article className="min-w-0">
+        <h1 className="text-[26px] leading-snug font-semibold">{summary.title}</h1>
+        {prose.deck && prose.deck !== summary.title && (
+          <p className="mt-1 text-base text-ink-2">{prose.deck}</p>
         )}
-        <h1 className="page-title mt-2 mb-2.5">{titleParts.topic}</h1>
-        {deck && <p className="-mt-0.5 mb-2.5 text-[17px] leading-relaxed text-ink-2">{deck}</p>}
-        <MetaStrip article={article} />
-
-        <Prose html={prose.html} onNavigate={onNavigate} onImage={onImage} />
-        <Lightbox src={image?.src ?? null} alt={image?.alt ?? ""} onClose={() => setImage(null)} />
-
-        <div className="meta mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line pt-5">
-          <span>正文与图片来自原文，版权归原作者所有；本站仅作检索与阅读。</span>
-          <a href={article.url} target="_blank" rel="noopener noreferrer">
-            原文链接 ↗
+        <div className="mt-3 flex flex-wrap items-start gap-x-5 gap-y-1.5 text-[13px] text-muted-foreground">
+          <Byline article={summary} />
+          {summary.school && article.author && <span>{article.author}</span>}
+          <time dateTime={summary.at}>{formatDate(summary.at)}</time>
+          {article.bodyChars > 0 && <span>{formatCount(article.bodyChars, "字")}</span>}
+          <a
+            className="inline-flex items-center gap-1"
+            href={article.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            官方原帖 <ExternalLink className="size-3" />
           </a>
         </div>
+        <Topics article={summary} />
+
+        <div className="mt-5 mb-6 flex gap-5 border-b">
+          <Tab on={reading} tab={undefined}>
+            正文
+          </Tab>
+          {(overview || !reading) && (
+            <Tab on={!reading} tab="ai">
+              AI 概览
+            </Tab>
+          )}
+        </div>
+
+        {reading ? (
+          <>
+            {headings.length >= 2 && (
+              <details className="mb-6 rounded-md border bg-surface px-3 py-2 xl:hidden">
+                <summary className="cursor-pointer text-[13px] font-medium">目录</summary>
+                <div className="mt-2">
+                  <Toc headings={headings} activeId={activeId} />
+                </div>
+              </details>
+            )}
+            <Prose html={prose.html} onImage={onImage} />
+          </>
+        ) : ai ? (
+          <div className="grid gap-6">
+            <AiOverview ai={ai} />
+            {ai.kb && hasContent(ai.kb) && <KbPanel kb={ai.kb} />}
+          </div>
+        ) : (
+          ai === null && <p className="text-muted-foreground">这篇文章还没有 AI 概览。</p>
+        )}
+        <Lightbox src={image?.src ?? null} alt={image?.alt ?? ""} onClose={() => setImage(null)} />
       </article>
 
-      <ReaderSidebar sections={sections} />
+      <aside className="grid min-w-0 grid-cols-1 gap-7 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto xl:[scrollbar-width:thin]">
+        {article.links.length > 0 && (
+          <Rail title="下载与链接">
+            <Resources links={article.links} />
+          </Rail>
+        )}
+        {headings.length >= 2 && (
+          <Rail title="目录" className="max-xl:hidden">
+            <Toc headings={headings} activeId={activeId} />
+          </Rail>
+        )}
+        <SameSchool article={summary} />
+      </aside>
     </div>
   );
 }
 
-/** One mono line under the headline — date · author · counts · 查看原文 — with the tag chips trailing it. */
-function MetaStrip({ article }: { article: ArticleDTO }) {
-  const items = [
-    formatDate(article.publishedAt),
-    article.author,
-    formatCount(article.bodyChars, "字"),
-    formatCount(article.linkCount, "链接"),
-    formatCount(article.imageCount, "图"),
-  ].filter(Boolean);
+function Tab({ on, tab, children }: { on: boolean; tab: "ai" | undefined; children: ReactNode }) {
   return (
-    <div className="mt-0.5 mb-7 flex flex-wrap items-center gap-x-[18px] gap-y-2 border-b border-line-2 pb-3.5 max-md:gap-x-3 max-md:gap-y-1.5">
-      <div className="meta flex flex-wrap items-center [&>*+*]:before:px-2 [&>*+*]:before:opacity-60 [&>*+*]:before:content-['·']">
-        {items.map((item) => (
-          <span key={item}>{item}</span>
-        ))}
-        <a className="text-accent" href={article.url} target="_blank" rel="noopener noreferrer">
-          查看原文 ↗
-        </a>
-      </div>
-      {article.tags.length > 0 && (
-        <div className="flex flex-wrap gap-[5px]">
-          {article.tags.map((tag) => (
-            <Badge variant="outline" className="font-mono" key={tag} asChild>
-              <Link to="/" search={{ tag, scope: "all" }}>
-                <b>{groupOf(tag)}</b>
-                {tag.includes("/") && ` / ${tag.slice(tag.indexOf("/") + 1)}`}
-              </Link>
-            </Badge>
-          ))}
-        </div>
+    <Link
+      to="."
+      search={{ tab }}
+      replace
+      resetScroll={false}
+      className="-mb-px border-b-2 border-transparent py-2 text-muted-foreground hover:text-ink data-on:border-accent data-on:font-medium data-on:text-ink"
+      activeOptions={{ exact: true }}
+      aria-current={on ? "true" : undefined}
+      data-on={on || undefined}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** Each 方向 with its 兵种 and 类型; every part opens the list it names. */
+function Topics({ article }: { article: Article }) {
+  const fields = [...new Set(article.topics.map((topic) => topic.field))];
+  const link = `${CHIP} hover:text-accent`;
+  return (
+    <div className="mt-3 flex flex-wrap gap-1">
+      {article.year && (
+        <Link className={link} to="/article" search={{ season: article.year }}>
+          <Typed facet="season">{article.year}</Typed>
+        </Link>
       )}
+      {fields.map((field) => (
+        <Fragment key={field}>
+          <Link className={link} to="/article" search={{ field }}>
+            <Typed facet="field">{field}</Typed>
+          </Link>
+          {article.topics
+            .filter((topic) => topic.field === field && (topic.robot ?? topic.kind))
+            .map(({ robot, kind }) => (
+              <Link
+                key={robot ?? kind}
+                className={link}
+                to="/article"
+                search={{ field, robot, kind }}
+              >
+                <Typed facet={robot ? "robot" : "kind"}>{robot ?? kind}</Typed>
+              </Link>
+            ))}
+        </Fragment>
+      ))}
     </div>
+  );
+}
+
+function Rail({
+  title,
+  className,
+  children,
+}: {
+  title: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={className}>
+      <h2 className="mb-2 text-[13px] font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function SameSchool({ article }: { article: Article }) {
+  const { q } = articleRoute.useRouteContext();
+  const { data } = useQuery({ ...q.articleIndex(), enabled: article.school !== null });
+  const others = articlesOf(data ?? []).filter(
+    (other) => other.school === article.school && other.id !== article.id,
+  );
+  if (!article.school || others.length === 0) return null;
+  return (
+    <Rail
+      title={
+        <Link className="text-ink" to="/article" search={{ school: article.school }}>
+          {article.school} {others.length + 1}
+        </Link>
+      }
+    >
+      <ul className="m-0 grid list-none gap-2 p-0 text-[13px]">
+        {others.slice(0, MORE).map((other) => (
+          <li key={other.id}>
+            <Link
+              className="line-clamp-2 text-ink-2 hover:text-accent"
+              to="/article/$id"
+              params={{ id: other.id }}
+            >
+              {other.title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Rail>
   );
 }

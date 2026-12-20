@@ -1,17 +1,16 @@
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 
 import type { BbsDb } from "../db/index.ts";
 import { ruleAnswers, ruleSeasons } from "../db/schema.ts";
 import type { ResourceAttachment } from "./resources.ts";
 
-const PAGE_SIZE = 30;
-const MAX_TERMS = 8;
+const LATEST = 5;
 
 export interface RuleAnswer {
   /** Qingflow's record id. It grows over time, across seasons too. */
   id: number;
   season: number;
-  /** The number the panel shows, unique within a season. */
+  /** The number the panel shows. */
   number: number;
   competition: string;
   manual: string;
@@ -19,46 +18,82 @@ export interface RuleAnswer {
   team: string;
   question: string;
   answer: string;
-  questionFiles: ResourceAttachment[];
-  answerFiles: ResourceAttachment[];
   updatedAt: string;
 }
 
-export interface RuleAnswers {
-  seasons: { season: number; url: string; syncedAt: string }[];
-  items: RuleAnswer[];
-  /** Pass as `before` to read the next page. */
-  next: number | null;
+/** An answer with its attachments, whose links are long and expire daily. */
+export interface RuleDetail extends RuleAnswer {
+  questionFiles: ResourceAttachment[];
+  answerFiles: ResourceAttachment[];
 }
 
-export interface RuleQuery {
-  season?: number;
-  q?: string;
-  before?: number;
+export interface RuleOverview {
+  seasons: { season: number; url: string; syncedAt: string; count: number }[];
+  latest: RuleAnswer[];
 }
 
-export async function getRuleAnswers(db: BbsDb, query: RuleQuery): Promise<RuleAnswers> {
-  const haystack = sql`lower(concat_ws(' ', '#' || ${ruleAnswers.number}, ${ruleAnswers.competition}, ${ruleAnswers.school}, ${ruleAnswers.team}, ${ruleAnswers.question}, ${ruleAnswers.answer}))`;
-  const terms = (query.q ?? "").split(/\s+/).filter(Boolean).slice(0, MAX_TERMS);
-  const seasons = await db.select().from(ruleSeasons).orderBy(desc(ruleSeasons.season));
-  const rows = await db
-    .select()
+const COLUMNS = {
+  id: ruleAnswers.id,
+  season: ruleAnswers.season,
+  number: ruleAnswers.number,
+  competition: ruleAnswers.competition,
+  manual: ruleAnswers.manual,
+  school: ruleAnswers.school,
+  team: ruleAnswers.team,
+  question: ruleAnswers.question,
+  answer: ruleAnswers.answer,
+  updatedAt: ruleAnswers.updatedAt,
+};
+
+const wire = <T extends { updatedAt: Date }>(row: T) => ({
+  ...row,
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+export async function getRuleOverview(db: BbsDb): Promise<RuleOverview> {
+  const seasons = await db
+    .select({
+      season: ruleSeasons.season,
+      url: ruleSeasons.url,
+      syncedAt: ruleSeasons.syncedAt,
+      count: count(ruleAnswers.id),
+    })
+    .from(ruleSeasons)
+    .leftJoin(ruleAnswers, eq(ruleAnswers.season, ruleSeasons.season))
+    .groupBy(ruleSeasons.season)
+    .orderBy(desc(ruleSeasons.season));
+  const latest = await db
+    .select(COLUMNS)
     .from(ruleAnswers)
-    .where(
-      and(
-        query.season === undefined ? undefined : eq(ruleAnswers.season, query.season),
-        query.before === undefined ? undefined : lt(ruleAnswers.id, query.before),
-        ...terms.map((term) => sql`strpos(${haystack}, lower(${term}::text)) > 0`),
-      ),
-    )
     .orderBy(desc(ruleAnswers.id))
-    .limit(PAGE_SIZE + 1);
-  const items = rows
-    .slice(0, PAGE_SIZE)
-    .map((row) => ({ ...row, updatedAt: row.updatedAt.toISOString() }));
+    .limit(LATEST);
   return {
     seasons: seasons.map((row) => ({ ...row, syncedAt: row.syncedAt.toISOString() })),
-    items,
-    next: rows.length > PAGE_SIZE ? items.at(-1)!.id : null,
+    latest: latest.map(wire),
   };
+}
+
+/** A whole season, newest first: the browser does its own filtering. */
+export async function getRuleSeason(db: BbsDb, season: number): Promise<RuleAnswer[]> {
+  const rows = await db
+    .select(COLUMNS)
+    .from(ruleAnswers)
+    .where(eq(ruleAnswers.season, season))
+    .orderBy(desc(ruleAnswers.id));
+  return rows.map(wire);
+}
+
+export async function getRuleAnswer(
+  db: BbsDb,
+  season: number,
+  number: number,
+): Promise<RuleDetail | null> {
+  // The panel does not promise unique numbers; the newest record wins.
+  const [row] = await db
+    .select()
+    .from(ruleAnswers)
+    .where(and(eq(ruleAnswers.season, season), eq(ruleAnswers.number, number)))
+    .orderBy(desc(ruleAnswers.id))
+    .limit(1);
+  return row ? wire(row) : null;
 }
