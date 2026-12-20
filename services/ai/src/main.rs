@@ -5,9 +5,7 @@ mod backends;
 mod cloudflare;
 mod config;
 mod db;
-mod keys;
 mod levels;
-mod membership;
 mod portal;
 mod usage;
 
@@ -19,7 +17,7 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use herkules_auth::Auth;
+use herkules_auth::{Auth, membership::Membership};
 use sqlx::PgPool;
 use tower::ServiceExt as _;
 
@@ -28,7 +26,6 @@ use crate::{
     cloudflare::Cloudflare,
     config::Config,
     levels::Levels,
-    membership::Membership,
 };
 
 pub struct App {

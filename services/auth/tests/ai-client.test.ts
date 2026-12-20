@@ -8,8 +8,15 @@ import { createTestService } from "../src/testing.ts";
 const portal = "https://ai-portal.example.test";
 const secret = "ai-client-secret-".padEnd(48, "x");
 const syncSecret = "ai-sync-secret-".padEnd(48, "x");
+const bbsSecret = "bbs-client-secret-".padEnd(48, "x");
 const t = await createTestService({
-  env: { AI_PORTAL_ORIGIN: portal, AI_CLIENT_SECRET: secret, AI_SYNC_SECRET: syncSecret },
+  env: {
+    AI_PORTAL_ORIGIN: portal,
+    AI_CLIENT_SECRET: secret,
+    AI_SYNC_SECRET: syncSecret,
+    BBS_ORIGIN: "https://bbs.example.test",
+    BBS_CLIENT_SECRET: bbsSecret,
+  },
 });
 afterAll(() => t.close());
 
@@ -63,8 +70,8 @@ test("membership status requires the dedicated secret and denies missing or disa
   const disabled = await t.login("disabled-ai");
   if (!active.ok || !disabled.ok) throw new Error("login failed");
   await t.service.users.setDisabled({ kind: "system", job: "ai-test" }, disabled.userId, true);
-  const request = (authorization?: string, body: unknown = { ids: [] }) =>
-    t.app.request("/auth/internal/ai-membership", {
+  const request = (authorization?: string, body: unknown = { ids: [] }, app = "ai") =>
+    t.app.request(`/auth/internal/${app}-membership`, {
       method: "POST",
       headers: { "content-type": "application/json", ...(authorization ? { authorization } : {}) },
       body: JSON.stringify(body),
@@ -83,6 +90,11 @@ test("membership status requires the dedicated secret and denies missing or disa
       { id: "missing", enabled: false },
     ],
   });
+  // Each application has its own secret.
+  expect((await request(`Bearer ${syncSecret}`, { ids: [] }, "bbs")).status).toBe(401);
+  expect((await request(`Bearer ${bbsSecret}`)).status).toBe(401);
+  const bbs = await request(`Bearer ${bbsSecret}`, { ids: [active.userId] }, "bbs");
+  expect(await bbs.json()).toEqual({ users: [{ id: active.userId, enabled: true }] });
 });
 
 test("client reconciliation disables the retired New API login", async () => {

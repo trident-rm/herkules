@@ -1,5 +1,5 @@
 //! Read model for the RoboMaster rules Q&A mirror. The browser holds a whole
-//! season and does its own filtering, so there is no search here.
+//! season and does its own filtering; `search` serves MCP.
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::{FromRow, PgPool, types::Json};
@@ -73,6 +73,25 @@ pub(crate) async fn season(pool: &PgPool, season: i32) -> Result<Vec<Answer>, sq
         .bind(season)
         .fetch_all(pool)
         .await
+}
+
+/// Answers containing every term, newest first.
+pub(crate) async fn search(
+    pool: &PgPool,
+    query: &str,
+    season: Option<i32>,
+    limit: i64,
+) -> Result<Vec<Answer>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT * FROM rule_answers WHERE ($1::int IS NULL OR season = $1) AND \
+         lower(normalize(concat_ws(' ', question, answer, school, team), NFKC)) LIKE ALL ($2) \
+         ORDER BY id DESC LIMIT $3",
+    )
+    .bind(season)
+    .bind(crate::feed::terms(query))
+    .bind(limit)
+    .fetch_all(pool)
+    .await
 }
 
 pub(crate) async fn answer(

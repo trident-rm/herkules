@@ -1,7 +1,8 @@
 /**
  * The REST surface, in route order, and the source of `AppType` — the SPA's
- * whole type contract. No OpenAPI, no codegen, no `/api/v1` compatibility:
- * `hc<AppType>` reads this file at compile time.
+ * whole type contract. No OpenAPI, no codegen: `hc<AppType>` reads this file at
+ * compile time. The corpus reads among these routes are also the stable API at
+ * `/api/v1` (app.ts `STABLE`, documented in API.md).
  *
  * MECHANICAL CONSTRAINTS (both verified against the compiler):
  *  1. Hono RPC infers from ONE chained expression. A route added with
@@ -16,31 +17,35 @@
  *     `c.req.valid(...)`; the SPA's typo becomes a compile error, which is the
  *     point of having a typed client at all.
  *
- * ACCESS POLICY: every route is a read — no POST/PUT/PATCH/DELETE. The one
- * side effect an HTTP request has (Frame 2) is `onArticleRead` after a
+ * ACCESS POLICY: every route is a read, except `/tokens`, where a signed-in
+ * browser manages its own API tokens. The one other side effect is `onArticleRead` after a
  * successful GET /articles/:id: a single guarded UPDATE of
  * `articles.refresh_requested_at` that queues a crawler refresh of a stale
- * article, never changes the response, and is idempotent per 24 h. So
- * FRAME's "every non-read requires a member" is vacuously satisfied, and
- * `oauth.guard()` protects exactly one route, `/api/me`, because knowing who
- * you are requires being someone. `/api/viewer` answers "who is looking?" with
+ * article, never changes the response, and is idempotent per 24 h.
+ * `oauth.guard()` protects `/tokens` and `/api/me`, because knowing who you
+ * are requires being someone. `/api/viewer` answers "who is looking?" with
  * 200 + null for nobody, so anonymous page loads never 401; `/api/me` answers
  * "who am I?" and is done-predicate 3's member-only route (401 anonymous).
  */
-import type { Principal } from "@herkules/auth-middleware";
+import type { Principal, ResourceAuth } from "@herkules/auth-middleware";
 import type { UserInfo } from "@herkules/auth-middleware/userinfo";
 import type { HonoOAuth, ViewerEnv } from "@herkules/oauth-client/hono";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 
 import type { ArticleId, Cursor, Library, Viewer } from "../library/index.ts";
 import { QueryError, articleId, entityKey } from "../library/index.ts";
+import { MAX_TOKENS, type Tokens } from "../tokens.ts";
 import * as s from "./schemas.ts";
 
 export interface ApiDeps {
   readonly library: Library;
   readonly oauth: HonoOAuth;
+  /** The verifier inside `oauth`, for its refusals. */
+  readonly auth: ResourceAuth;
+  readonly tokens: Tokens;
   /** Display name and avatar, fetched with the caller's own token. */
   readonly userInfo: UserInfo;
   readonly onError?: (error: Error) => void;
@@ -71,6 +76,15 @@ const param = <T extends z.ZodType>(schema: T) =>
       ? undefined
       : c.json({ error: "invalid_request", error_description: z.prettifyError(result.error) }, 400),
   );
+
+const tokenBody = zValidator("json", s.newTokenBody, (result, c) =>
+  result.success
+    ? undefined
+    : c.json(
+        { error: "invalid_request", error_description: "name must be 1-80 printable characters" },
+        400,
+      ),
+);
 
 const idParam = z.object({ id: s.articleIdParam });
 const nameParam = z.object({ name: s.entityNameParam });
@@ -103,6 +117,9 @@ export function createApi(deps: ApiDeps) {
       .onError((err, c) => {
         if (err instanceof QueryError) {
           return c.json({ error: err.code, error_description: err.message }, 400);
+        }
+        if (err instanceof HTTPException) {
+          return c.json({ error: "invalid_request", error_description: err.message }, err.status);
         }
         deps.onError?.(err);
         return c.json({ error: "internal", error_description: "internal error" }, 500);
@@ -184,6 +201,29 @@ export function createApi(deps: ApiDeps) {
       .get("/viewer", async (c) =>
         c.json({ viewer: await viewerOf(c.var.principal, deps.userInfo) }),
       )
+      .use("/tokens/*", async (c, next) => {
+        // Only a browser session manages tokens, so no credential can mint another.
+        if (c.req.header("authorization") === undefined) return next();
+        const refusal = await deps.auth.verifyToken("");
+        return refusal.ok ? c.json(notFound, 404) : refusal.response;
+      })
+      .get("/tokens", deps.oauth.guard({ role: "member" }), async (c) =>
+        c.json({ items: await deps.tokens.list(c.var.principal.subject) }),
+      )
+      .post("/tokens", deps.oauth.guard({ role: "member" }), tokenBody, async (c) => {
+        const made = await deps.tokens.create(c.var.principal.subject, c.req.valid("json").name);
+        if (!made) {
+          const error_description = `a member can have ${MAX_TOKENS} tokens`;
+          return c.json({ error: "too_many_tokens", error_description }, 409);
+        }
+        return c.json(made, 201);
+      })
+      .delete("/tokens/:id", deps.oauth.guard({ role: "member" }), async (c) => {
+        const id = s.tokenParam.safeParse(c.req.param());
+        const revoked =
+          id.success && (await deps.tokens.revoke(c.var.principal.subject, id.data.id));
+        return revoked ? c.body(null, 204) : c.json(notFound, 404);
+      })
       .get("/me", deps.oauth.guard({ role: "member" }), async (c) =>
         c.json(await viewerOf(c.var.principal, deps.userInfo)),
       )

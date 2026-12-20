@@ -1,12 +1,12 @@
-//! API keys: `sk-hk-` and 43 base64url characters from 32 random bytes.
+//! Long-lived API keys: an application's prefix and 43 base64url characters from 32 random
+//! bytes. Applications store only the hash and show the secret once.
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::{TryRng as _, rngs::SysRng};
 use sha2::{Digest, Sha256};
 
-pub const PREFIX: &str = "sk-hk-";
-/// Characters of a key shown in the portal after creation.
-const SHOWN: usize = PREFIX.len() + 6;
+/// Random characters of a key still shown after creation.
+const SHOWN: usize = 6;
 
 /// A new key, its hash and the part shown later.
 pub struct NewKey {
@@ -15,15 +15,15 @@ pub struct NewKey {
     pub prefix: String,
 }
 
-pub fn generate() -> NewKey {
+pub fn generate(prefix: &str) -> NewKey {
     let mut bytes = [0; 32];
     SysRng
         .try_fill_bytes(&mut bytes)
         .expect("OS entropy unavailable");
-    let secret = format!("{PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes));
+    let secret = format!("{prefix}{}", URL_SAFE_NO_PAD.encode(bytes));
     NewKey {
         hash: hash(&secret),
-        prefix: secret[..SHOWN].to_owned(),
+        prefix: secret[..prefix.len() + SHOWN].to_owned(),
         secret,
     }
 }
@@ -33,9 +33,9 @@ pub fn hash(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
 }
 
-/// Whether `raw` looks like a gateway key; anything else is refused before a lookup.
-pub fn well_formed(raw: &str) -> bool {
-    raw.strip_prefix(PREFIX).is_some_and(|rest| {
+/// Whether `raw` looks like one of the application's keys; refuse anything else before a lookup.
+pub fn well_formed(prefix: &str, raw: &str) -> bool {
+    raw.strip_prefix(prefix).is_some_and(|rest| {
         rest.len() == 43
             && rest
                 .bytes()
@@ -49,14 +49,14 @@ mod tests {
 
     #[test]
     fn keys_are_distinct_and_well_formed() {
-        let a = generate();
-        let b = generate();
+        let a = generate("sk-hk-");
+        let b = generate("sk-hk-");
         assert_ne!(a.secret, b.secret);
-        assert!(well_formed(&a.secret));
+        assert!(well_formed("sk-hk-", &a.secret));
         assert_eq!(a.hash, hash(&a.secret));
         assert_eq!(a.hash.len(), 64);
         assert!(a.secret.starts_with(&a.prefix));
-        assert!(!well_formed("sk-hk-short"));
-        assert!(!well_formed(&a.secret.replace(PREFIX, "sk-xx-")));
+        assert!(!well_formed("sk-hk-", "sk-hk-short"));
+        assert!(!well_formed("sk-xx-", &a.secret));
     }
 }

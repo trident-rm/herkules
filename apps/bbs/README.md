@@ -104,7 +104,7 @@ pending messages to another group.
 - BBS owns its database, corpus, API, MCP tools, crawl state, and search behavior. `services/auth` owns users and resource registration.
 - `PUBLIC_ORIGIN` is the platform origin. It determines issuer and API/MCP audiences. `APP_ORIGIN` is the browser origin. It determines the OAuth callback, cookie, canonical URLs, and page metadata. `src/config.ts` is the boundary.
 - Browser sessions use the `api/bbs` audience through `@herkules/oauth-client`. Agents use the `mcp/bbs` audience through `@herkules/auth-middleware`. Both produce the same `Principal`.
-- Reads are anonymous. `/api/me` and future user-owned writes require membership. Per-user data keys only on `principal.subject`.
+- Reads through the site's own `/api` are anonymous. `/api/v1`, `/api/me` and `/api/tokens` require membership. Per-user data keys only on `principal.subject`.
 
 ## Connecting an MCP client
 
@@ -116,13 +116,28 @@ pending messages to another group.
 - **Codex.** Run `codex mcp add rm-wenku --url https://herkules.dev/mcp/bbs` then `codex mcp login rm-wenku`. The `~/.codex/config.toml` equivalent is a `[mcp_servers.rm-wenku]` table with `url`. In the IDE extension, choose gear → MCP servers → Add server → Streamable HTTP → URL → Save, restart the extension, then authenticate. OAuth uses CIMD or DCR.
 - **Zed.** Use Add Server → Add Remote Server in the Agent settings page, or put `{ "context_servers": { "rm-wenku": { "url": "https://herkules.dev/mcp/bbs" } } }` in Zed's `settings.json`. Leave out `Authorization`; Zed starts the MCP OAuth flow itself.
 - **Gemini CLI.** Run `gemini mcp add --transport http --scope user rm-wenku https://herkules.dev/mcp/bbs`, then run `/mcp auth rm-wenku` inside Gemini CLI. Automatic OAuth discovery uses DCR and a loopback callback.
-- **GitHub Copilot CLI.** Run `/mcp add` and enter the name, HTTP transport, URL, headers, and tools `*`. The equivalent `~/.copilot/mcp-config.json` entry is `{ "mcpServers": { "rm-wenku": { "type": "http", "url": "https://herkules.dev/mcp/bbs", "tools": ["*"] } } }`. There is no auth path.
+- **GitHub Copilot CLI**, and other clients that can only send a fixed header. Create an API token on the account page and put `{ "mcpServers": { "rm-wenku": { "type": "http", "url": "https://herkules.dev/mcp/bbs", "tools": ["*"], "headers": { "Authorization": "Bearer <token>" } } } }` in `~/.copilot/mcp-config.json`. The Copilot coding agent on github.com does not support remote OAuth MCP at all.
 
-Copilot CLI is not supported: it has no OAuth flow for remote servers and can only send static headers, while this platform issues no long-lived tokens. The only stopgap is a 15-minute JWT from [`/dev-token`](https://herkules.dev/dev-token) for the `mcp/bbs` audience, passed as `"headers": { "Authorization": "Bearer <token>" }`. It is enough for one test, not for daily use. The Copilot coding agent on github.com does not support remote OAuth MCP at all.
+## API tokens
+
+Members create tokens on the account page for [`/api/v1`](API.md) and the MCP server. BBS owns them,
+in `api_tokens`; the issuer does not know about them. `rust/src/tokens.rs` and `src/tokens.ts`
+implement the same rules:
+
+- A token is `rmw_` and 32 random bytes. Only its SHA-256 is stored.
+- It identifies its owner with the role `member`, even when the owner is an admin.
+- Only a browser session can list, create or revoke tokens.
+- Each use checks that the owner is still enabled, through the auth service's private
+  `POST /auth/internal/bbs-membership`, cached for 20 seconds. If the auth service does not answer,
+  the request fails with 503.
+
+`/api/v1` is the stable subset of `/api`, listed in `STABLE` in `src/app.ts` and `stable()` in
+`rust/src/http.rs`. `tests/fixtures/api-v1-fields.json` pins its response fields. Removing or
+retyping one needs a v2.
 
 ## MCP tools
 
-All ten tools are read-only and served by the same library layer as the REST API (`src/mcp/server.ts`):
+Every tool is read-only and served by the same library layer as the REST API (`src/mcp/server.ts`):
 
 - `search_articles`: ranked substring search over titles, authors, tags, introductions and bodies (`scope=all`), titles only, or the knowledge-base entries (`scope=kb`); every whitespace-separated term must occur; returns snippets with `[term]` markers.
 - `list_articles`: the date-ordered feed (newest first), optionally filtered by tag or group.
@@ -133,6 +148,10 @@ All ten tools are read-only and served by the same library layer as the REST API
 - `list_entities`: named entities (parts, boards, algorithms, teams) with article counts, most-cited first; `query` filters by name substring.
 - `get_entity`: one entity by name or key with every article that mentions it (newest first).
 - `list_tags`: every `group/name` tag with its article count, the group counts, and the fetched total.
+- `search_rules`: the organisers' answers to teams' rules questions, newest first, optionally for one season.
+- `get_rule`: one rules answer by season and number, with its attachments.
+- `list_documents`: every page of the official documents with its place in their tree.
+- `get_document`: one official document as text, with its attachments.
 - `library_status`: counts of the archive, when the corpus was imported, and who is asking.
 
 ## Corpus and search
@@ -233,6 +252,7 @@ Revisit when an app needs a server-rendered document with per-user data (the mem
 - `src/app.ts`, `src/main.ts`: composition, commands, routes, static serving
 - `src/library/`: query layer and search results
 - `src/mcp/`: MCP presentation and tools
+- `src/tokens.ts`: members' API tokens
 - `src/import/`: SQLite conversion and verification
 - `src/crawl/`, `src/guard/`, `src/source/`: worker, request policy, forum adapter
 - `tests/import.test.ts`, `tests/search.test.ts`, `tests/crawl.test.ts`, `tests/e2e.test.ts`: binding behavior

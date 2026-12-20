@@ -151,6 +151,22 @@ describe("bbs against the real auth service", () => {
     expect(await me.json()).toMatchObject({ id: subject, role: "member", displayName: "alice" });
   });
 
+  it("an API token works for an enabled member, checked with the auth service", async () => {
+    const { cookie } = await t.signIn("carol");
+    const made = await t.fetch("/api/tokens", {
+      method: "POST",
+      cookie,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "laptop" }),
+    });
+    expect(made.status).toBe(201);
+    const { secret } = (await made.json()) as { secret: string };
+    const headers = { authorization: `Bearer ${secret}` };
+    expect((await t.fetch("/api/v1/status", { headers })).status).toBe(200);
+    const client = await connect(MCP_RESOURCE, secret, fetchVia(t.app));
+    await client.close();
+  });
+
   it("an issuer-minted mcp/bbs token drives the MCP server; mcp/directory is refused", async () => {
     const fetch = fetchVia(t.app);
     const client = await connect(MCP_RESOURCE, await t.token(), fetch);

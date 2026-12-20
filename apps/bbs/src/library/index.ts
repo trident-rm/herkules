@@ -41,7 +41,7 @@ import {
 import { getEntity, getEntityHead, kbBrowse, listEntities } from "./kb.ts";
 import { getResourceCatalog, getResourcePage } from "./resources.ts";
 import type { ResourceCatalog, ResourcePage } from "./resources.ts";
-import { getRuleAnswer, getRuleOverview, getRuleSeason } from "./rules.ts";
+import { getRuleAnswer, getRuleOverview, getRuleSeason, searchRules } from "./rules.ts";
 import type { RuleAnswer, RuleDetail, RuleOverview } from "./rules.ts";
 import { search } from "./search.ts";
 import { getStatus } from "./status.ts";
@@ -116,6 +116,12 @@ export interface Library {
   ruleOverview(): Promise<RuleOverview>;
   ruleSeason(season: number): Promise<readonly RuleAnswer[]>;
   ruleAnswer(season: number, number: number): Promise<RuleDetail | null>;
+  /** Answers containing every term of `q`, newest first. */
+  searchRules(query: {
+    readonly q: string;
+    readonly season?: number;
+    readonly limit: number;
+  }): Promise<readonly RuleAnswer[]>;
 }
 
 export function createLibrary(deps: LibraryDeps): Library {
@@ -140,5 +146,6 @@ export function createLibrary(deps: LibraryDeps): Library {
     ruleOverview: () => getRuleOverview(deps.db),
     ruleSeason: (season) => getRuleSeason(deps.db, season),
     ruleAnswer: (season, number) => getRuleAnswer(deps.db, season, number),
+    searchRules: (query) => searchRules(deps.db, query),
   };
 }

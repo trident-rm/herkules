@@ -84,9 +84,14 @@ export function createApp(deps: AppDeps): Hono {
     avatars.serve(c.req.param("userId"), c.req.raw),
   );
 
-  // A narrow server-to-server status read for the AI gateway; Caddy never publishes /auth/internal/*.
-  app.post("/auth/internal/ai-membership", async (c) => {
-    const expected = deps.config.AI_SYNC_SECRET;
+  // A narrow server-to-server status read for applications with long-lived API keys, each with its
+  // own secret; Caddy never publishes /auth/internal/*.
+  const membershipSecrets = {
+    "ai-membership": deps.config.AI_SYNC_SECRET,
+    "bbs-membership": deps.config.BBS_CLIENT_SECRET,
+  };
+  app.post("/auth/internal/:route{ai-membership|bbs-membership}", async (c) => {
+    const expected = membershipSecrets[c.req.param("route") as keyof typeof membershipSecrets];
     const supplied = c.req.header("authorization")?.replace(/^Bearer /, "") ?? "";
     if (
       !expected ||

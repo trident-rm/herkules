@@ -21,13 +21,14 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use futures_util::{Stream, StreamExt as _};
+use herkules_auth::keys;
 use serde_json::{Value, json};
 
 use crate::{
     App,
     backends::{Inflight, Pick},
     db::{self, KeyOwner, NewBodies, NewRequest},
-    keys, levels,
+    levels,
     usage::{self, Meter, Stats},
 };
 
@@ -172,7 +173,7 @@ async fn authenticate(
         .or_else(|| headers.get("x-api-key").and_then(|v| v.to_str().ok()))
         .map(str::trim)
         .ok_or((StatusCode::UNAUTHORIZED, "missing API key"))?;
-    if !keys::well_formed(raw) {
+    if !keys::well_formed(db::KEY_PREFIX, raw) {
         return Err((StatusCode::UNAUTHORIZED, "invalid API key"));
     }
     let owner = db::key_owner(&app.db, &keys::hash(raw))

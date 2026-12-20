@@ -21,6 +21,7 @@ import type { AppType } from "../../../src/api/routes.ts"; // type-only: the who
 import type { ResourceCatalog, ResourcePage } from "../../../src/library/resources.ts";
 import type { RuleAnswer, RuleDetail, RuleOverview } from "../../../src/library/rules.ts";
 import type { ArticleIndexEntry } from "../../../src/library/types.ts";
+import type { ApiToken } from "../../../src/tokens.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -61,6 +62,10 @@ export interface BbsApi {
   ruleAnswer(season: number, number: number): Promise<RuleDetail | null>;
   /** `{ viewer: null }` for nobody — never a 401. */
   viewer(): Promise<{ viewer: ViewerDTO | null }>;
+  /** The signed-in member's API tokens; 401 for nobody. */
+  tokens(): Promise<ApiToken[]>;
+  createToken(name: string): Promise<{ token: ApiToken; secret: string }>;
+  revokeToken(id: string): Promise<void>;
 }
 
 export interface ApiOptions {
@@ -121,6 +126,14 @@ export function createApi(options: ApiOptions): BbsApi {
         }),
       ),
     viewer: async () => ok<{ viewer: ViewerDTO | null }>(await client.api.viewer.$get()),
+    tokens: async () => (await ok<{ items: ApiToken[] }>(await client.api.tokens.$get())).items,
+    createToken: async (name) =>
+      ok<{ token: ApiToken; secret: string }>(await client.api.tokens.$post({ json: { name } })),
+    revokeToken: async (id) => {
+      const res = await client.api.tokens[":id"].$delete({ param: { id } });
+      // A 404 means it is already revoked.
+      if (!res.ok && res.status !== 404) await fail(res);
+    },
   };
 }
 export type { ErrorDTO };

@@ -44,6 +44,8 @@ Browser sessions are stateless in the app. Rotating its cookie secret signs all 
 4. The issuer returns a 15-minute, EdDSA-signed token whose `aud` names that resource.
 5. The resource server verifies the token against JWKS without calling auth on every request.
 
+A resource server may also accept credentials it issues itself, as BBS does with [API tokens](../apps/bbs/README.md#api-tokens). They are outside this contract and no other resource accepts them.
+
 Per-client commands and configuration for the MCP clients this platform is known to work with live in [`../apps/bbs/README.md`](../apps/bbs/README.md#connecting-an-mcp-client).
 
 Claude Code registers through DCR by its own choice: it withholds client-ID metadata (CIMD) whenever its loopback redirect carries a port, which is always. Cursor, Zed and Gemini CLI also complete DCR against this issuer. Cursor uses `https://www.cursor.com/agents/mcp/oauth/callback` for web agents and `http://localhost:8787/callback` for the desktop app; both are on the redirect allowlist. Some Cursor DCR requests still include the retired `cursor://anysphere.cursor-mcp/oauth/callback` URI beside a current callback. The Cursor registration quirk removes that URI. A request that offers only the retired URI is rejected. Zed and Gemini CLI use loopback callbacks.

@@ -1,8 +1,4 @@
-/**
- * `/account` — identity and the MCP snippet, nothing else. rm-wenku's personal
- * access tokens and chat quota are gone: this deployment authenticates with the
- * platform session and its MCP endpoint is read-only.
- */
+/** `/account`: identity, API tokens and the MCP guide. */
 import { Alert, AlertDescription } from "@herkules/ui/components/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@herkules/ui/components/avatar";
 import { Button } from "@herkules/ui/components/button";
@@ -13,6 +9,7 @@ import { usePageTitle } from "../shell/usePageTitle.ts";
 import { accountRoute } from "../routes.tsx";
 import { loginErrorText } from "./loginError.ts";
 import { McpGuide } from "./McpGuide.tsx";
+import { Tokens } from "./Tokens.tsx";
 
 /** Exhaustive over the wire's literal union: a new role is a compile error here. */
 function roleText(role: ViewerDTO["role"]): string {
@@ -71,7 +68,7 @@ export function AccountPage() {
       ) : (
         <section className={PANEL}>
           <h2>登录</h2>
-          <p>浏览与搜索不需要登录。登录后可以把本站接入 AI 助手，并按你的身份使用 MCP 服务。</p>
+          <p>浏览与搜索不需要登录。登录后可以把本站接入 AI 助手，也可以创建 API 令牌。</p>
           <p>
             {/* The OAuth start lives on the API, not in the router. */}
             <Button asChild>
@@ -80,6 +77,7 @@ export function AccountPage() {
           </p>
         </section>
       )}
+      {viewer ? <Tokens /> : null}
       <McpGuide />
     </div>
   );

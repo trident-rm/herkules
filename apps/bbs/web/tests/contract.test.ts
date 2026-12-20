@@ -208,6 +208,14 @@ describe("q.* against the real app (fixture corpus)", () => {
     expect(await api.ruleAnswer(2027, 3)).toEqual({ ...wire(text(203, 2027)), ...files });
     expect(await api.ruleAnswer(2027, 99)).toBeNull();
     expect((await caught(api.ruleSeason(-1))).status).toBe(400);
+
+    const found = async (q: string, season?: number) =>
+      (await bbs.service.library.searchRules({ q, season, limit: 2 })).map((rule) => rule.id);
+    const word = rows[0]!.question.slice(0, 2);
+    expect(await found(word)).toEqual([206, 205]);
+    expect(await found(word, 2026)).toEqual([101]);
+    expect(await found(`${word} 不存在`)).toEqual([]);
+    expect(await found("%")).toEqual([]);
   });
 });
 

@@ -36,7 +36,7 @@ export function AboutPage() {
       <h2>接入 AI 助手（MCP）</h2>
       <p>
         本站同时是一个只读的 MCP 服务器：<code>{MCP_URL}</code>
-        。助手可以搜索文章、读取正文、查看 AI 概览与知识库条目。 接入方式在
+        。助手可以搜索文章、规则答疑和官方文档，并读取全文。接入方式和 API 令牌在
         <Link to="/account">账户</Link>页。
       </p>
 
