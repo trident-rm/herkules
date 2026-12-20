@@ -2,6 +2,7 @@
 pub mod content;
 pub mod corpus;
 pub mod guard;
+mod images;
 mod render;
 mod resources;
 mod rules;
@@ -162,6 +163,11 @@ async fn run(mode: Mode) -> Result<()> {
     let guard =
         guard::Guard::load(pool.clone(), source::GUARD_ID, guard::Policy::default()).await?;
     let rules = rules::Panels::load(pool.clone()).await?;
+    // Optional: without a directory every image request redirects to the forum.
+    let images = match std::env::var_os("IMAGE_DIR") {
+        Some(dir) => Some(images::Images::load(pool.clone(), dir.into()).await?),
+        None => None,
+    };
     let worker = worker::Worker {
         corpus,
         source: source::Source::new(guard.clone())?,
@@ -190,6 +196,12 @@ async fn run(mode: Mode) -> Result<()> {
                         },
                         async {
                             rules.work(receiver.clone()).await;
+                            Ok(())
+                        },
+                        async {
+                            if let Some(images) = &images {
+                                images.work(receiver.clone()).await;
+                            }
                             Ok(())
                         }
                     )?;

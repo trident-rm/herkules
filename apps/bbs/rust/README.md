@@ -54,7 +54,7 @@ The importer replaces the target corpus. Keep this URL pointing to the separate 
 
 `PoolTimedOut` during startup means the connection pool could not establish a usable connection in time. Check the server, published port, credentials and database name before changing the pool size. Once connected, an `articles`-table error means the existing BBS migrations still need to run.
 
-`BBS_RUST_LISTEN` defaults to `127.0.0.1:3203`. `BBS_RUST_DB_CONNECTIONS` defaults to 2 and accepts 1–10. Corpus connections use read-only transactions, a five-second statement timeout and five-second acquisition timeout. In adapter mode, use a database role granted only corpus SELECT privileges. Native mode also opens one writable connection for article refresh requests; grant UPDATE on `articles.refresh_requested_at` and `articles.updated_at`. `RUST_LOG` controls tracing. SIGINT and SIGTERM initiate graceful shutdown.
+`BBS_RUST_LISTEN` defaults to `127.0.0.1:3203`. `BBS_RUST_DB_CONNECTIONS` defaults to 2 and accepts 1–10. Corpus connections use read-only transactions, a five-second statement timeout and five-second acquisition timeout. In adapter mode, use a database role granted only corpus SELECT privileges. Native mode also opens one writable connection for article refresh requests; grant UPDATE on `articles.refresh_requested_at` and `articles.updated_at`. `IMAGE_DIR` is the directory of stored article images, shared by the web process (reads) and `work` (writes); the image sets it to `/data/images`. `RUST_LOG` controls tracing. SIGINT and SIGTERM initiate graceful shutdown.
 
 | Route                                                    | Behavior                                                                |
 | -------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -71,6 +71,7 @@ The importer replaces the target corpus. Keep this URL pointing to the separate 
 | `/api/articles/{id}/content?format=text\|markdown\|html` | Existing content fallback and `X-Content-Format` contract               |
 | `/api/articles/{id}/ai`                                  | Normalized overview, specifications, image captions and AI status       |
 | `/api/tags`                                              | Existing tag/group counts and ordering                                  |
+| `/api/images/{id}/{480\|1600}.webp`                      | A stored article image from `IMAGE_DIR`, or a redirect to the forum     |
 | `/api/article-index`                                     | Every fetched article as a compact row, newest first                    |
 | `/api/rules`, `/api/rules/{season}[/{number}]`           | Season list with latest answers; one season; one answer with its files  |
 | `/article/{number}`, `/wiki/…`, `/rules/…`, `/kb/{name}` | The SPA document with that page's metadata, or a 404                    |

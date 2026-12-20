@@ -13,6 +13,7 @@ const entry = (over: Partial<ArticleIndexEntry>): ArticleIndexEntry => ({
   at: "2026-12-18T08:42:25.000Z",
   tags: [],
   summary: null,
+  cover: null,
   ...over,
 });
 const articles = [

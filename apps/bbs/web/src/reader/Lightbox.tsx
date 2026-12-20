@@ -9,10 +9,13 @@ import { Dialog, DialogContent, DialogTitle } from "@herkules/ui/components/dial
 export function Lightbox({
   src,
   alt,
+  original,
   onClose,
 }: {
   src: string | null;
   alt: string;
+  /** The full-size file, when `src` is a smaller copy. */
+  original?: string | undefined;
   onClose: () => void;
 }) {
   return (
@@ -26,7 +29,7 @@ export function Lightbox({
         className="h-dvh w-screen max-w-none rounded-none border-0 bg-paper p-0 text-ink shadow-none sm:max-w-none"
         aria-label={alt || "图片"}
         onClick={(event) => {
-          if ((event.target as Element).tagName !== "IMG") onClose();
+          if (!(event.target as Element).closest("img, a")) onClose();
         }}
       >
         <DialogTitle className="sr-only">{alt || "图片"}</DialogTitle>
@@ -38,9 +41,14 @@ export function Lightbox({
               alt={alt}
               referrerPolicy="no-referrer"
             />
-            {alt && (
-              <figcaption className="max-w-[72ch] text-center font-mono text-[12.5px] leading-normal text-muted-foreground">
-                {alt}
+            {(alt || original) && (
+              <figcaption className="max-w-[72ch] cursor-default text-center text-[13px] leading-normal text-muted-foreground">
+                {alt}{" "}
+                {original && (
+                  <a href={original} target="_blank" rel="noopener noreferrer">
+                    原图
+                  </a>
+                )}
               </figcaption>
             )}
           </figure>

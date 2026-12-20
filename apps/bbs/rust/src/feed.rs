@@ -252,6 +252,7 @@ pub struct ArticleSummary {
     pub body_chars: i32,
     pub link_count: i32,
     pub image_count: i32,
+    pub cover: Option<String>,
     pub tldr: Option<String>,
 }
 #[derive(Debug, Serialize)]
@@ -364,6 +365,7 @@ pub(crate) fn summary(row: &PgRow) -> Result<ArticleSummary, sqlx::Error> {
         body_chars: row.try_get("body_chars")?,
         link_count: row.try_get("link_count")?,
         image_count: row.try_get("image_count")?,
+        cover: row.try_get("cover")?,
         tldr: row.try_get("tldr")?,
     })
 }

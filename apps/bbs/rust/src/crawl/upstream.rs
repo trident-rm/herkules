@@ -7,7 +7,7 @@ use super::{
 use reqwest::RequestBuilder;
 use serde_json::Value;
 
-const USER_AGENT: &str = "rm-wenku/0.2 (+public article monitoring; rate limited; https://github.com/trident-rm/rm-wenku)";
+pub(super) const USER_AGENT: &str = "rm-wenku/0.2 (+public article monitoring; rate limited; https://github.com/trident-rm/rm-wenku)";
 const MAX_BODY: usize = 5 * 1024 * 1024;
 
 #[derive(Clone)]

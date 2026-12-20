@@ -5,6 +5,7 @@ pub mod config;
 pub mod crawl;
 pub mod feed;
 pub mod http;
+pub mod images;
 pub mod kb;
 pub mod library;
 pub mod mcp;

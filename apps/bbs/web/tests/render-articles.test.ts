@@ -30,7 +30,8 @@ const hit: ArticleSummaryDTO = {
   excerpt: "简介：一个自瞄方案",
   bodyChars: 820,
   linkCount: 2,
-  imageCount: 0,
+  imageCount: 1,
+  cover: "01IMG",
   tldr: null,
 };
 const article = fromSummary(hit);
@@ -43,6 +44,10 @@ describe("ArticleRowBody", () => {
       expect(html).toContain(text);
     }
     expect(html.match(/算法/g)).toHaveLength(1); // one chip per 方向, however many tags share it
+  });
+
+  it("shows the first image as a cover", () => {
+    expect(html).toContain('src="/api/images/01IMG/480.webp"');
   });
 
   it("strips the corpus's 简介 label from the excerpt", () => {

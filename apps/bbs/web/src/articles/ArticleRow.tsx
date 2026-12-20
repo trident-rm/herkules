@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 
 import type { ArticleSummaryDTO } from "../../../src/api/dto.ts";
 import { formatDate } from "../lib/format.ts";
+import { imagePath } from "../lib/images.ts";
 import { cleanExcerpt } from "../lib/title.ts";
 import { CHIP, FACET_ICONS, Typed } from "../shell/facets.tsx";
 import type { Article } from "./model.ts";
@@ -24,6 +25,7 @@ export function fromSummary(hit: ArticleSummaryDTO): Article {
     at: hit.publishedAt ?? hit.discoveredAt,
     tags: hit.tags,
     summary: hit.tldr ?? hit.excerpt ?? hit.introduction,
+    cover: hit.cover,
   });
 }
 
@@ -38,7 +40,7 @@ export function Byline({ article }: { article: Article }) {
   const Icon = official ? BadgeCheck : school || squad ? FACET_ICONS.school : UserRound;
   const name = official ? author : (school ?? squad ?? author);
   return (
-    <div className="flex min-w-0 gap-1.5 text-[13px] @max-[640px]:items-baseline">
+    <div className="flex min-w-0 gap-1.5 text-[13px] @max-[640px]:col-span-2 @max-[640px]:items-baseline">
       <Icon
         className={`mt-[3px] size-3.5 flex-none ${official ? "text-accent" : "text-muted-foreground"}`}
         aria-label={official ? "官方" : undefined}
@@ -66,7 +68,7 @@ export function ArticleRowBody({
   const summary = cleanExcerpt(article.summary);
   const robots = unique(article.topics.map((topic) => topic.robot));
   return (
-    <article className="relative grid gap-x-5 gap-y-1 border-t border-line-2 px-4 py-3 [contain-intrinsic-size:auto_92px] [content-visibility:auto] first:border-t-0 hover:bg-surface-2/60 @min-[640px]:grid-cols-[150px_minmax(0,1fr)_auto]">
+    <article className="relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-5 gap-y-1 border-t border-line-2 px-4 py-3 [contain-intrinsic-size:auto_92px] [content-visibility:auto] first:border-t-0 hover:bg-surface-2/60 @min-[640px]:grid-cols-[150px_minmax(0,1fr)_auto]">
       <Byline article={article} />
       <div className="min-w-0">
         <h3 className="text-[15px] leading-snug font-medium">{headline ?? article.title}</h3>
@@ -97,12 +99,24 @@ export function ArticleRowBody({
           )}
         </div>
       </div>
-      <time
-        className="text-[13px] whitespace-nowrap text-muted-foreground @max-[640px]:absolute @max-[640px]:top-3 @max-[640px]:right-4"
-        dateTime={article.at}
-      >
-        {formatDate(article.at)}
-      </time>
+      <div className="flex flex-col items-end gap-1.5">
+        <time
+          className="text-[13px] whitespace-nowrap text-muted-foreground @max-[640px]:absolute @max-[640px]:top-3 @max-[640px]:right-4"
+          dateTime={article.at}
+        >
+          {formatDate(article.at)}
+        </time>
+        {article.cover && (
+          <img
+            className="h-[70px] w-28 rounded-md border bg-white object-cover @max-[640px]:mt-1 @max-[640px]:h-[60px] @max-[640px]:w-24"
+            src={imagePath(article.cover, 480)}
+            alt=""
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={(event) => (event.currentTarget.hidden = true)}
+          />
+        )}
+      </div>
     </article>
   );
 }

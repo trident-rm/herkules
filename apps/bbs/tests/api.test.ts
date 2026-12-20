@@ -49,6 +49,13 @@ describe("api", () => {
     const article = (await ok.json()) as Record<string, unknown>;
     expect(article).toMatchObject({ id: FAKE.id, contentHtml: "<p>大学步兵开源底盘</p>" });
     expect((article.links as { articleId: string }[])[0]?.articleId).toBe(FAKE.otherId);
+    const image = await t.fetch(`/api/images/${FAKE.image}/480.webp`, { redirect: "manual" });
+    expect(image.status).toBe(302);
+    expect(image.headers.get("location")).toBe(
+      `${FAKE.imageUrl}&x-oss-process=image/resize,w_480/format,webp`,
+    );
+    expect(image.headers.get("cache-control")).toBe("no-store");
+    expect((await t.fetch(`/api/images/${FAKE.image}/481.webp`)).status).toBe(404);
     const miss = await t.fetch(`/api/articles/${FAKE.unknownId}`);
     expect(miss.status).toBe(404);
     expect(await miss.json()).toEqual({ error: "not_found", error_description: "no such row" });

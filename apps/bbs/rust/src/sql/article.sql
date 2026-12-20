@@ -7,6 +7,7 @@ SELECT articles.id, source_article_id, canonical_url AS url, title,
           FROM article_tags WHERE article_id = articles.id) AS tags,
        (SELECT count(*)::int FROM article_links WHERE article_id = articles.id) AS link_count,
        (SELECT count(*)::int FROM article_images WHERE article_id = articles.id) AS image_count,
+       (SELECT id FROM article_images WHERE article_id = articles.id ORDER BY position LIMIT 1) AS cover,
        article_ai.overview_json ->> 'tldr' AS tldr,
        content_format, content_html, body_text,
        (SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -17,7 +18,7 @@ SELECT articles.id, source_article_id, canonical_url AS url, title,
           FROM article_links l LEFT JOIN articles target ON target.id = l.target_article_id
           WHERE l.article_id = articles.id) AS links,
        (SELECT coalesce(jsonb_agg(jsonb_build_object(
-           'url', url, 'alt', coalesce(nullif(alt, ''), caption), 'position', position)
+           'id', id, 'url', url, 'alt', coalesce(nullif(alt, ''), caption), 'position', position)
            ORDER BY position), '[]'::jsonb)
           FROM article_images WHERE article_id = articles.id) AS images
 FROM articles

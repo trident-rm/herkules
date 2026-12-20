@@ -114,6 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         app_origin: config.app_origin.clone(),
         auth,
         refresh_pool: refresh_pool.clone(),
+        image_dir: config.image_dir.map(Into::into),
     });
     if let Some(web_dir) = config.web_dir {
         app = app.fallback_service(herkules_bbs::web::router(

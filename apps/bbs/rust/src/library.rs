@@ -31,6 +31,7 @@ pub struct ArticleLink {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArticleImage {
+    pub id: String,
     pub url: String,
     pub alt: Option<String>,
     pub position: i32,
@@ -55,6 +56,7 @@ pub struct Article {
     pub body_chars: i32,
     pub link_count: i32,
     pub image_count: i32,
+    pub cover: Option<String>,
     pub tldr: Option<String>,
     pub content_format: Option<String>,
     pub content_html: Option<String>,
@@ -106,6 +108,8 @@ pub struct IndexEntry {
     pub at: String,
     pub tags: Vec<String>,
     pub summary: Option<String>,
+    /// The first image's id, for `/api/images/{id}/480.webp`.
+    pub cover: Option<String>,
 }
 
 const SUMMARY_CHARS: usize = 90;
@@ -149,6 +153,17 @@ impl Library {
     }
 
     /// Every fetched article in feed order.
+    /// The forum's URL of one image of a fetched article.
+    pub async fn image_url(&self, id: &str) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT i.url FROM article_images i JOIN articles a ON a.id = i.article_id \
+             WHERE i.id = $1 AND a.status = 'fetched'",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+    }
+
     pub async fn article_index(&self) -> Result<Vec<IndexEntry>, sqlx::Error> {
         sqlx::query(include_str!("sql/article_index.sql"))
             .fetch_all(&self.pool)
@@ -169,6 +184,7 @@ impl Library {
                         .try_get::<Option<String>, _>("tldr")?
                         .or_else(|| excerpt(introduction.as_deref(), body_head.as_deref()))
                         .map(|text| truncate(&collapse(&text), SUMMARY_CHARS)),
+                    cover: row.try_get("cover")?,
                 })
             })
             .collect()
@@ -227,6 +243,7 @@ impl Library {
             body_chars: row.try_get("body_chars")?,
             link_count: row.try_get("link_count")?,
             image_count: row.try_get("image_count")?,
+            cover: row.try_get("cover")?,
             tldr: row.try_get("tldr")?,
             content_format: content_format.filter(|v| v == "html" || v == "markdown"),
             content_html: row.try_get("content_html")?,

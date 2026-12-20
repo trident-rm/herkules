@@ -6,6 +6,7 @@
  * insert is escaped here, because that is the only untrusted thing they add.
  */
 import type { ArticleDTO } from "../../../src/api/dto.ts";
+import { imagePath } from "../lib/images.ts";
 import { officialPath } from "../lib/official.ts";
 
 export interface Heading {
@@ -60,30 +61,36 @@ function paragraphs(bodyText: string): string {
 }
 
 /**
- * Fill an empty `alt` from the article's image list, which already falls back
- * to the AI caption server-side — the consumer cannot tell the two apart.
- * An image that carries its own alt is left alone.
+ * Show our copy of each image the article lists, keeping the original's URL for
+ * the lightbox. An empty `alt` is filled from the same list, which already
+ * falls back to the AI caption; an image that carries its own alt keeps it.
  */
-export function withImageAlts(html: string, images: ArticleDTO["images"]): string {
-  const byUrl = new Map(images.filter((i) => i.alt).map((i) => [i.url, i.alt as string]));
-  if (byUrl.size === 0) return html;
+export function withImages(html: string, images: ArticleDTO["images"]): string {
+  if (images.length === 0) return html;
+  const byUrl = new Map(images.map((image) => [image.url, image]));
   return html.replace(/<img\b([^>]*)>/g, (tag, attrs: string) => {
     const src = /\bsrc="([^"]*)"/.exec(attrs)?.[1];
     if (!src) return tag;
-    let alt = byUrl.get(src);
-    if (alt === undefined) {
+    const url = src.replaceAll("&amp;", "&");
+    let image = byUrl.get(url);
+    if (!image) {
       // The sanitiser may have percent-encoded a CDN path the DTO carries raw.
       try {
-        alt = byUrl.get(decodeURI(src));
+        image = byUrl.get(decodeURI(url));
       } catch {
-        alt = undefined;
+        return tag;
       }
     }
-    if (!alt) return tag;
-    if (/\balt="[^"]+"/.test(attrs)) return tag;
-    const escaped = escapeHtml(alt);
-    const cleaned = attrs.replace(/\s*\balt=""/g, "");
-    return `<img${cleaned} alt="${escaped}" title="${escaped}">`;
+    if (!image) return tag;
+    let out = attrs.replace(
+      /\bsrc="[^"]*"/,
+      () => `src="${imagePath(image.id, 1600)}" data-original="${escapeHtml(image.url)}"`,
+    );
+    if (image.alt && !/\balt="[^"]+"/.test(attrs)) {
+      const alt = escapeHtml(image.alt);
+      out = `${out.replace(/\s*\balt=""/g, "")} alt="${alt}" title="${alt}"`;
+    }
+    return `<img${out}>`;
   });
 }
 
@@ -155,7 +162,7 @@ export function prepareProse(
   article: Pick<ArticleDTO, "contentHtml" | "bodyText" | "images" | "links">,
 ): PreparedProse {
   const source = article.contentHtml ?? (article.bodyText ? paragraphs(article.bodyText) : "");
-  const linked = withLocalLinks(withImageAlts(source, article.images), article.links);
+  const linked = withLocalLinks(withImages(source, article.images), article.links);
   const lead = extractLeadHeading(linked);
   const { html, headings } = withHeadingIds(lead.html);
   return { html, headings, deck: lead.deck };

@@ -7,6 +7,7 @@ SELECT articles.id, articles.source_article_id, articles.canonical_url AS url, a
           FROM article_tags WHERE article_id = articles.id) AS tags,
        (SELECT count(*)::int FROM article_links WHERE article_id = articles.id) AS link_count,
        (SELECT count(*)::int FROM article_images WHERE article_id = articles.id) AS image_count,
+       (SELECT id FROM article_images WHERE article_id = articles.id ORDER BY position LIMIT 1) AS cover,
        article_ai.overview_json ->> 'tldr' AS tldr,
        coalesce(articles.published_at, articles.discovered_at) AS feed_at, articles.listing_position
 FROM articles

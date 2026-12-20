@@ -6,7 +6,7 @@ import {
   extractLeadHeading,
   prepareProse,
   withHeadingIds,
-  withImageAlts,
+  withImages,
   withLocalDocuments,
   withLocalLinks,
 } from "../src/reader/prose.ts";
@@ -49,32 +49,35 @@ describe("withLocalDocuments", () => {
   });
 });
 
-describe("withImageAlts", () => {
+describe("withImages", () => {
   const images = [
-    { url: "https://cdn/a.png", alt: "成本表", position: 0 },
-    { url: "https://cdn/b.png", alt: "AI 说明", position: 1 },
-    { url: "https://cdn/c.png", alt: '一个 "引号" & <角>', position: 2 },
+    { id: "A", url: "https://cdn/a.png", alt: "成本表", position: 0 },
+    { id: "B", url: "https://cdn/b.png?x=1&y=2", alt: "AI 说明", position: 1 },
+    { id: "C", url: "https://cdn/图.png", alt: '一个 "引号" & <角>', position: 2 },
   ] as unknown as ArticleDTO["images"];
 
-  it("fills an empty alt and keeps an existing one", () => {
-    const out = withImageAlts(
-      '<img src="https://cdn/a.png" alt=""><img src="https://cdn/b.png" alt="手写">',
-      images,
-    );
-    expect(out).toContain('<img src="https://cdn/a.png" alt="成本表" title="成本表">');
-    expect(out).toContain('<img src="https://cdn/b.png" alt="手写">');
-  });
-
-  it("escapes the value it inserts", () => {
-    const out = withImageAlts('<img src="https://cdn/c.png" alt="">', images);
-    expect(out).toBe(
-      '<img src="https://cdn/c.png" alt="一个 &quot;引号&quot; &amp; &lt;角&gt;" title="一个 &quot;引号&quot; &amp; &lt;角&gt;">',
+  it("serves our copy, keeps the original and fills an empty alt", () => {
+    expect(withImages('<img src="https://cdn/a.png" alt="">', images)).toBe(
+      '<img src="/api/images/A/1600.webp" data-original="https://cdn/a.png" alt="成本表" title="成本表">',
     );
   });
 
-  it("is a no-op without images", () => {
-    const html = '<img src="https://cdn/a.png" alt="">';
-    expect(withImageAlts(html, [])).toBe(html);
+  it("matches an escaped query and keeps an existing alt", () => {
+    expect(withImages('<img src="https://cdn/b.png?x=1&amp;y=2" alt="手写">', images)).toBe(
+      '<img src="/api/images/B/1600.webp" data-original="https://cdn/b.png?x=1&amp;y=2" alt="手写">',
+    );
+  });
+
+  it("matches a percent-encoded path and escapes what it inserts", () => {
+    expect(withImages('<img src="https://cdn/%E5%9B%BE.png" alt="">', images)).toBe(
+      '<img src="/api/images/C/1600.webp" data-original="https://cdn/图.png" alt="一个 &quot;引号&quot; &amp; &lt;角&gt;" title="一个 &quot;引号&quot; &amp; &lt;角&gt;">',
+    );
+  });
+
+  it("leaves unlisted images alone", () => {
+    const html = '<img src="https://cdn/z.png" alt="">';
+    expect(withImages(html, images)).toBe(html);
+    expect(withImages(html, [])).toBe(html);
   });
 });
 
