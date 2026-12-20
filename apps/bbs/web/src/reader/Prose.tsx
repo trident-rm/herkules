@@ -1,28 +1,30 @@
+import { useRouter } from "@tanstack/react-router";
 import { useCallback, type MouseEvent } from "react";
 
 /** A link that is an image wrapper, not a destination, still opens the lightbox. */
 const IMAGE_URL = /\.(png|jpe?g|gif|webp|avif|bmp|svg)(\?|#|$)/i;
+
+/** Links `prose.ts` rewrote to our own pages. */
+const LOCAL = /^\/(?:articles?|wiki)\//;
 
 /**
  * The article body. The HTML was sanitised at import and post-processed by
  * `prepareProse`, so it is injected as-is; the only behaviour added here is one
  * delegated click handler, which is why there are no per-node React elements:
  *
- *  - a link into this library (`prepareProse` already rewrote its href to
- *    `/articles/…`) goes through the router instead of reloading the page,
+ *  - a link into this library goes through the router instead of reloading the page,
  *  - an image opens the lightbox.
  *
  * Modified clicks (new tab, download) are left to the browser.
  */
 export function Prose({
   html,
-  onNavigate,
   onImage,
 }: {
   html: string;
-  onNavigate?: (path: string) => void;
   onImage: (src: string, alt: string) => void;
 }) {
+  const router = useRouter();
   const onClick = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
       if (event.defaultPrevented || event.button !== 0) return;
@@ -41,14 +43,14 @@ export function Prose({
       }
 
       const anchor = target.closest("a");
-      if (!anchor?.href || !onNavigate) return;
+      if (!anchor?.href) return;
       const url = new URL(anchor.href, window.location.href);
       if (url.origin !== window.location.origin) return;
-      if (!url.pathname.startsWith("/articles/")) return;
+      if (!LOCAL.test(url.pathname)) return;
       event.preventDefault();
-      onNavigate(url.pathname);
+      router.history.push(url.pathname);
     },
-    [onNavigate, onImage],
+    [router, onImage],
   );
 
   return <div className="prose" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />;

@@ -12,6 +12,8 @@ export interface ResourceNode {
 export interface ResourceCatalog {
   tree: ResourceNode[];
   syncedAt: string | null;
+  /** When the forum last changed each page, by page id. */
+  updatedAt: Record<string, string>;
 }
 
 export interface ResourceAttachment {
@@ -29,9 +31,15 @@ export interface ResourcePage {
 
 export async function getResourceCatalog(db: BbsDb): Promise<ResourceCatalog> {
   const [catalog] = await db.select().from(resourceCatalog).where(eq(resourceCatalog.id, 1));
-  return catalog
-    ? { tree: catalog.tree, syncedAt: catalog.syncedAt.toISOString() }
-    : { tree: [], syncedAt: null };
+  const pages = await db
+    .select({ id: resourcePages.id, updatedAt: resourcePages.updatedAt })
+    .from(resourcePages)
+    .where(eq(resourcePages.staged, false));
+  return {
+    tree: catalog?.tree ?? [],
+    syncedAt: catalog?.syncedAt.toISOString() ?? null,
+    updatedAt: Object.fromEntries(pages.map((page) => [page.id, page.updatedAt.toISOString()])),
+  };
 }
 
 export async function getResourcePage(db: BbsDb, id: string): Promise<ResourcePage | null> {

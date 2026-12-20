@@ -4,7 +4,6 @@ use herkules_bbs::{
     config::Config,
     http::{AppState, router},
     library::Library,
-    reader::Stylesheet,
 };
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -84,16 +83,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query("SELECT id, content_html FROM articles LIMIT 0")
         .execute(&pool)
         .await?;
-    let stylesheet = config
-        .web_dir
-        .as_deref()
-        .map(Stylesheet::load)
-        .transpose()?;
-    if stylesheet.is_none() {
-        tracing::info!(
-            "WEB_DIR unset: reader preview uses semantic HTML without the Vite stylesheet"
-        );
-    }
     let auth = config
         .auth
         .map(herkules_bbs::session::Auth::new)
@@ -123,7 +112,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = router(AppState {
         library: Library::new(pool.clone()),
         app_origin: config.app_origin.clone(),
-        stylesheet: stylesheet.map(|s| s.url),
         auth,
         refresh_pool: refresh_pool.clone(),
     });

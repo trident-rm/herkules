@@ -1,17 +1,30 @@
 /*
  * Tokens, element defaults, typographic roles and the shadcn primitives come
- * from @herkules/ui; layout is Tailwind utilities at the usage site. What stays
- * here is `.pill`, which `maturityClass()` (lib/ai.ts) emits as a string. The
+ * from @herkules/ui; layout is Tailwind utilities at the usage site. The
  * article body's `.prose` lives in reader/reader.css because sanitized HTML has
  * no classes.
  */
-@import "@herkules/ui/theme.css";
+@import "@herkules/ui/console.css";
 
-/* ── maturity pills: `maturityClass()` emits these names ───────────────── */
+/* Pages sit beside the sidebar, so they start at its edge instead of centring. */
+@utility screen {
+  width: 100%;
+  max-width: var(--measure, 1180px);
+  padding: 1.5rem 1rem 4rem;
+  @media (width >= 64rem) {
+    padding-inline: 1.75rem;
+  }
+}
+@utility screen-title {
+  font-size: 1.5rem;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+/* ── maturity pills: `maturityClass()` (lib/ai.ts) emits these names ───── */
 /* In the components layer so a utility beside them (`text-ink-2`) wins. */
 @layer components {
   .pill {
-    font-family: var(--mono);
     font-size: 11px;
     color: var(--muted);
     border: 1px solid var(--line);
@@ -20,7 +33,7 @@
     white-space: nowrap;
   }
   .pill.ok {
-    color: var(--accent);
+    color: var(--ok);
     border-color: currentColor;
   }
   .pill.info {

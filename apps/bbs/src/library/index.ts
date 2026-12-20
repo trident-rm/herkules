@@ -28,12 +28,20 @@
  */
 import type { SearchIndex } from "../db/search/index.ts";
 import type { BbsDb } from "../db/index.ts";
-import { getArticle, getArticleAi, getContent, getHead, listArticles } from "./articles.ts";
+import {
+  getArticle,
+  getArticleAi,
+  getArticleByNumber,
+  getArticleIndex,
+  getContent,
+  getHead,
+  listArticles,
+} from "./articles.ts";
 import { getEntity, getEntityHead, kbBrowse, listEntities } from "./kb.ts";
 import { getResourceCatalog, getResourcePage } from "./resources.ts";
 import type { ResourceCatalog, ResourcePage } from "./resources.ts";
-import { getRuleAnswers } from "./rules.ts";
-import type { RuleAnswers, RuleQuery } from "./rules.ts";
+import { getRuleAnswer, getRuleOverview, getRuleSeason } from "./rules.ts";
+import type { RuleAnswer, RuleDetail, RuleOverview } from "./rules.ts";
 import { search } from "./search.ts";
 import { getStatus } from "./status.ts";
 import { getTags } from "./tags.ts";
@@ -42,6 +50,7 @@ import type {
   ArticleAi,
   ArticleContent,
   ArticleId,
+  ArticleIndexEntry,
   ArticleListQuery,
   ArticleSummary,
   ContentFormat,
@@ -69,6 +78,10 @@ export interface LibraryDeps {
 export interface Library {
   /** The feed: fetched, newest first, filtered by tag/group, optionally narrowed by `q` (filters, never reorders). 1 query. */
   articles(query: ArticleListQuery): Promise<Page<ArticleSummary>>;
+  /** Every fetched article, small enough for the browser to filter itself. 1 query. */
+  articleIndex(): Promise<readonly ArticleIndexEntry[]>;
+  /** The archive id behind a forum post number; null when we do not hold that post. 1 query. */
+  articleByNumber(number: string): Promise<ArticleId | null>;
   /** Everything the reader page needs, HTML included; null for a missing or non-fetched id. 1 query (rm-wenku: 6 + a render). */
   article(id: ArticleId): Promise<Article | null>;
   /** The raw body in one of three renderings; `markdown` on an HTML source yields `text`. 1 query. */
@@ -96,12 +109,17 @@ export interface Library {
   status(): Promise<LibraryStatus>;
   resourceCatalog(): Promise<ResourceCatalog>;
   resourcePage(id: string): Promise<ResourcePage | null>;
-  ruleAnswers(query: RuleQuery): Promise<RuleAnswers>;
+  /** Seasons with their answer counts, and the newest few answers. */
+  ruleOverview(): Promise<RuleOverview>;
+  ruleSeason(season: number): Promise<readonly RuleAnswer[]>;
+  ruleAnswer(season: number, number: number): Promise<RuleDetail | null>;
 }
 
 export function createLibrary(deps: LibraryDeps): Library {
   return {
     articles: (query) => listArticles(deps, query),
+    articleIndex: () => getArticleIndex(deps),
+    articleByNumber: (number) => getArticleByNumber(deps, number),
     article: (id) => getArticle(deps, id),
     content: (id, format) => getContent(deps, id, format),
     ai: (id) => getArticleAi(deps, id),
@@ -115,6 +133,8 @@ export function createLibrary(deps: LibraryDeps): Library {
     status: () => getStatus(deps),
     resourceCatalog: () => getResourceCatalog(deps.db),
     resourcePage: (id) => getResourcePage(deps.db, id),
-    ruleAnswers: (query) => getRuleAnswers(deps.db, query),
+    ruleOverview: () => getRuleOverview(deps.db),
+    ruleSeason: (season) => getRuleSeason(deps.db, season),
+    ruleAnswer: (season, number) => getRuleAnswer(deps.db, season, number),
   };
 }

@@ -181,10 +181,11 @@ describe("article() / content() / ai() / head()", () => {
   });
 
   it("head() reads two columns' worth: title, description, first image", async () => {
+    const number = (await lib.article(ID.A))!.sourceArticleId;
     expect(await lib.head(ID.A)).toEqual({
       title: ARTICLES[0]!.title,
       description: ARTICLES[0]!.intro,
-      path: `/articles/${ID.A}`,
+      path: `/article/${number}`,
       type: "article",
       image: "https://cdn.example/a1.png",
       publishedAt: day(10),
@@ -193,6 +194,16 @@ describe("article() / content() / ai() / head()", () => {
     const b = (await lib.head(ID.B))!;
     expect(b.image).toBe("https://cdn.example/b1.png");
     expect(b.description.startsWith("经验上 PID")).toBe(true);
+  });
+
+  it("indexes every fetched article in feed order, by forum number", async () => {
+    const index = await lib.articleIndex();
+    const feed = (await lib.articles({ limit: 100 })).items;
+    expect(index.map((entry) => entry.id)).toEqual(feed.map((article) => article.sourceArticleId));
+    expect(index[0]).toMatchObject({ title: feed[0]!.titleParts.topic, tags: feed[0]!.tags });
+    expect(index.every((entry) => [...(entry.summary ?? "")].length <= 91)).toBe(true);
+    expect(await lib.articleByNumber(index[0]!.id)).toBe(feed[0]!.id);
+    expect(await lib.articleByNumber("999999")).toBeNull();
   });
 
   it("keeps skipped and pending articles out of every read", async () => {

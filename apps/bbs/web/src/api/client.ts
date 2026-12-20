@@ -10,18 +10,17 @@ import { hc } from "hono/client";
 import type {
   ArticleAiDTO,
   ArticleDTO,
-  ArticlePageDTO,
   EntityDetailDTO,
   ErrorDTO,
   KbBrowseDTO,
   LibraryStatusDTO,
   SearchPageDTO,
-  TagIndexDTO,
   ViewerDTO,
 } from "../../../src/api/dto.ts";
 import type { AppType } from "../../../src/api/routes.ts"; // type-only: the whole contract
 import type { ResourceCatalog, ResourcePage } from "../../../src/library/resources.ts";
-import type { RuleAnswers, RuleQuery } from "../../../src/library/rules.ts";
+import type { RuleAnswer, RuleDetail, RuleOverview } from "../../../src/library/rules.ts";
+import type { ArticleIndexEntry } from "../../../src/library/types.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -38,7 +37,6 @@ export class ApiError extends Error {
 
 type Client = ReturnType<typeof hc<AppType>>;
 /** Real input types: round 1's `zValidator("query", …)` is what makes `hc` see them (a typo'd key is a compile error). */
-export type FeedQuery = InferRequestType<Client["api"]["articles"]["$get"]>["query"];
 export type SearchQuery = InferRequestType<Client["api"]["search"]["$get"]>["query"];
 export type KbBrowseQuery = InferRequestType<Client["api"]["kb"]["browse"]["$get"]>["query"];
 
@@ -47,17 +45,20 @@ export type KbBrowseQuery = InferRequestType<Client["api"]["kb"]["browse"]["$get
  * called — `viewer` answers the same question without a 401).
  */
 export interface BbsApi {
-  articles(query: FeedQuery): Promise<ArticlePageDTO>;
+  /** Every article, newest first: enough to list, group and filter in the browser. */
+  articleIndex(): Promise<ArticleIndexEntry[]>;
   search(query: SearchQuery): Promise<SearchPageDTO>;
+  /** `id` is a forum post number or an archive id. */
   article(id: string): Promise<ArticleDTO | null>;
   ai(id: string): Promise<ArticleAiDTO | null>;
-  tags(): Promise<TagIndexDTO>;
   kbBrowse(query: KbBrowseQuery): Promise<KbBrowseDTO>;
   entity(name: string): Promise<EntityDetailDTO | null>;
   status(): Promise<LibraryStatusDTO>;
   resourceCatalog(): Promise<ResourceCatalog>;
   resourcePage(id: string): Promise<ResourcePage | null>;
-  rules(query: RuleQuery): Promise<RuleAnswers>;
+  ruleOverview(): Promise<RuleOverview>;
+  ruleSeason(season: number): Promise<RuleAnswer[]>;
+  ruleAnswer(season: number, number: number): Promise<RuleDetail | null>;
   /** `{ viewer: null }` for nobody — never a 401. */
   viewer(): Promise<{ viewer: ViewerDTO | null }>;
 }
@@ -94,13 +95,13 @@ export function createApi(options: ApiOptions): BbsApi {
     init: { credentials: "same-origin" }, // the session cookie is what /api/viewer reads
   });
   return {
-    articles: async (query) => ok<ArticlePageDTO>(await client.api.articles.$get({ query })),
+    articleIndex: async () =>
+      (await ok<{ items: ArticleIndexEntry[] }>(await client.api["article-index"].$get())).items,
     search: async (query) => ok<SearchPageDTO>(await client.api.search.$get({ query })),
     article: async (id) =>
       okOrNull<ArticleDTO>(await client.api.articles[":id"].$get({ param: { id } })),
     ai: async (id) =>
       okOrNull<ArticleAiDTO>(await client.api.articles[":id"].ai.$get({ param: { id } })),
-    tags: async () => ok<TagIndexDTO>(await client.api.tags.$get()),
     kbBrowse: async (query) => ok<KbBrowseDTO>(await client.api.kb.browse.$get({ query })),
     entity: async (name) =>
       okOrNull<EntityDetailDTO>(await client.api.kb.entities[":name"].$get({ param: { name } })),
@@ -108,10 +109,15 @@ export function createApi(options: ApiOptions): BbsApi {
     resourceCatalog: async () => ok<ResourceCatalog>(await client.api.resources.$get()),
     resourcePage: async (id) =>
       okOrNull<ResourcePage>(await client.api.resources[":id"].$get({ param: { id } })),
-    rules: async ({ q, season, before }) =>
-      ok<RuleAnswers>(
-        await client.api.rules.$get({
-          query: { q, season: season?.toString(), before: before?.toString() },
+    ruleOverview: async () => ok<RuleOverview>(await client.api.rules.$get()),
+    ruleSeason: async (season) =>
+      ok<RuleAnswer[]>(
+        await client.api.rules[":season"].$get({ param: { season: String(season) } }),
+      ),
+    ruleAnswer: async (season, number) =>
+      okOrNull<RuleDetail>(
+        await client.api.rules[":season"][":number"].$get({
+          param: { season: String(season), number: String(number) },
         }),
       ),
     viewer: async () => ok<{ viewer: ViewerDTO | null }>(await client.api.viewer.$get()),

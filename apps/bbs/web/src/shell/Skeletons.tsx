@@ -8,7 +8,7 @@ const LINE = "h-[0.7rem] rounded-[3px] bg-line-2";
 
 export function FeedSkeleton() {
   return (
-    <div className="page" aria-busy="true" aria-label="载入中">
+    <div className="screen" role="status" aria-busy="true" aria-label="载入中">
       {ROWS.map((row) => (
         <div className="grid gap-2 border-b border-line-2 py-[1.1rem]" key={row}>
           <Skeleton className={`${LINE} w-[35%]`} />
@@ -22,7 +22,7 @@ export function FeedSkeleton() {
 
 export function ReaderSkeleton() {
   return (
-    <div className="page" aria-busy="true" aria-label="载入中">
+    <div className="screen" role="status" aria-busy="true" aria-label="载入中">
       <div className="grid gap-2 border-b border-line-2 py-[1.1rem]">
         <Skeleton className={`${LINE} w-[35%]`} />
         <Skeleton className={`${LINE} h-[1.1rem] w-[60%]`} />

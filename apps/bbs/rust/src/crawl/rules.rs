@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, QueryBuilder, types::Json};
 use tokio::sync::watch;
 
-use crate::{resources::Attachment, rules::Answer};
+use crate::{
+    resources::Attachment,
+    rules::{Answer, Detail},
+};
 
 use super::{
     Error, Result,
@@ -159,13 +162,13 @@ impl Row {
     }
 
     /// Copies only the fields the panel displays. Rows also carry the submitter's name.
-    fn answer(self, season: i32) -> Result<Answer> {
+    fn answer(self, season: i32) -> Result<Detail> {
         let id = &self.apply_id;
         let question = self.text("请描述你的问题");
         if question.is_empty() {
             return Err(invalid(format!("rule answer {id} has no question")));
         }
-        Ok(Answer {
+        let text = Answer {
             id: id
                 .parse()
                 .map_err(|_| invalid(format!("rule answer {id} has a non-numeric id")))?,
@@ -180,16 +183,19 @@ impl Row {
             team: self.text("战队名"),
             question,
             answer: self.text("反馈 Answer"),
-            question_files: Json(self.files("如果问题有附图片")),
-            answer_files: Json(self.files("反馈附件")),
             updated_at: DateTime::from_timestamp_millis(self.last_update_time)
                 .ok_or_else(|| invalid(format!("rule answer {id} has an invalid timestamp")))?,
+        };
+        Ok(Detail {
+            text,
+            question_files: Json(self.files("如果问题有附图片")),
+            answer_files: Json(self.files("反馈附件")),
         })
     }
 }
 
 /// Rejects a partial read, and the successful-looking empty page that a misrouted request gets.
-fn complete(season: i32, rows: Vec<Row>, total: usize) -> Result<Vec<Answer>> {
+fn complete(season: i32, rows: Vec<Row>, total: usize) -> Result<Vec<Detail>> {
     if total == 0 || rows.len() != total {
         return Err(invalid(format!(
             "the {season} panel returned {} of {total} rows",
@@ -200,12 +206,12 @@ fn complete(season: i32, rows: Vec<Row>, total: usize) -> Result<Vec<Answer>> {
         .into_iter()
         .map(|row| row.answer(season))
         .collect::<Result<Vec<_>>>()?;
-    answers.sort_unstable_by_key(|answer| answer.id);
-    answers.dedup_by_key(|answer| answer.id);
+    answers.sort_unstable_by_key(|answer| answer.text.id);
+    answers.dedup_by_key(|answer| answer.text.id);
     if answers.len() != total {
         return Err(invalid(format!("the {season} panel changed while reading")));
     }
-    if answers.iter().all(|answer| answer.answer.is_empty()) {
+    if answers.iter().all(|answer| answer.text.answer.is_empty()) {
         return Err(invalid(format!("the {season} panel has no answer field")));
     }
     Ok(answers)
@@ -226,7 +232,7 @@ impl Panels {
         })
     }
 
-    async fn fetch(&self, panel: &Panel) -> Result<Vec<Answer>> {
+    async fn fetch(&self, panel: &Panel) -> Result<Vec<Detail>> {
         // The shard holding the workspace. Without it Qingflow answers with zero rows.
         let path = format!("/api/ws/workspaceAndMemberInfo?type=FORM&key={}", panel.app);
         let request = self.upstream.get(&path)?;
@@ -334,7 +340,7 @@ impl Panels {
     }
 }
 
-async fn publish(pool: &PgPool, panel: &Panel, answers: &[Answer]) -> Result<()> {
+async fn publish(pool: &PgPool, panel: &Panel, answers: &[Detail]) -> Result<()> {
     let mut tx = pool.begin().await?;
     sqlx::query("DELETE FROM rule_answers WHERE season = $1")
         .bind(panel.season)
@@ -346,18 +352,19 @@ async fn publish(pool: &PgPool, panel: &Panel, answers: &[Answer]) -> Result<()>
              question, answer, question_files, answer_files, updated_at) ",
         )
         .push_values(batch, |mut row, answer| {
-            row.push_bind(answer.id)
-                .push_bind(answer.season)
-                .push_bind(answer.number)
-                .push_bind(&answer.competition)
-                .push_bind(&answer.manual)
-                .push_bind(&answer.school)
-                .push_bind(&answer.team)
-                .push_bind(&answer.question)
-                .push_bind(&answer.answer)
+            let text = &answer.text;
+            row.push_bind(text.id)
+                .push_bind(text.season)
+                .push_bind(text.number)
+                .push_bind(&text.competition)
+                .push_bind(&text.manual)
+                .push_bind(&text.school)
+                .push_bind(&text.team)
+                .push_bind(&text.question)
+                .push_bind(&text.answer)
                 .push_bind(&answer.question_files)
                 .push_bind(&answer.answer_files)
-                .push_bind(answer.updated_at);
+                .push_bind(text.updated_at);
         })
         .build()
         .execute(&mut *tx)
@@ -412,9 +419,9 @@ mod tests {
     fn reads_displayed_fields_and_drops_the_submitter() {
         let answers = complete(2027, rows(&[row(101, "允许。")]), 1).expect("complete panel");
         let answer = &answers[0];
-        assert_eq!((answer.id, answer.number), (101, 1));
-        assert_eq!(answer.question, "问题\n第二行");
-        assert_eq!(answer.answer, "允许。");
+        assert_eq!((answer.text.id, answer.text.number), (101, 1));
+        assert_eq!(answer.text.question, "问题\n第二行");
+        assert_eq!(answer.text.answer, "允许。");
         assert_eq!(answer.question_files.len(), 1);
         assert_eq!(answer.question_files[0].name, "图一.png");
         assert!(answer.answer_files.is_empty());

@@ -6,7 +6,7 @@
  *   GET /assets/*                     serveStatic, `cache-control: public, max-age=31536000, immutable`
  *   GET /favicon.*, /robots.txt, /fonts/*   serveStatic, `public, max-age=3600`
  *   GET *                             the SPA document, `cache-control: no-cache`; head injected for
- *                                     /articles/:id and /kb/:name. UNKNOWN ids get the plain shell
+ *                                     the detail pages `headRouteOf` names. UNKNOWN ids get the plain shell
  *                                     with status 404 so crawlers do not index them (the SPA renders
  *                                     its own not-found screen; a 404 document is still a document).
  *   GET /api/* | /mcp/* | /assets/* | /fonts/*   never a document. The first two are a JSON 404 so a
@@ -35,7 +35,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { HeadMeta, Library } from "../library/index.ts";
 import { articleId, entityKey } from "../library/index.ts";
 import type { HeadTemplate } from "./head.ts";
-import { headRouteOf, loadHeadTemplate } from "./head.ts";
+import { WIKI, headRouteOf, loadHeadTemplate } from "./head.ts";
 
 export interface StaticDeps {
   /** Absolute path to the built SPA, or null to disable (dev). */
@@ -58,10 +58,10 @@ export const SHORT_LIVED = "public, max-age=3600";
 /** Prefixes the SPA fallback must refuse: a miss under any of these is a 404, never the document. */
 const NEVER_A_DOCUMENT = ["/api/", "/mcp/", "/assets/", "/fonts/"];
 
-function resourceHead(title: string, path: string): HeadMeta {
+function pageHead(path: string, title: string, description: string): HeadMeta {
   return {
     title,
-    description: "RoboMaster 规则与资料",
+    description,
     path,
     type: "website",
     image: null,
@@ -69,6 +69,8 @@ function resourceHead(title: string, path: string): HeadMeta {
     author: null,
   };
 }
+
+const WIKI_DESCRIPTION = "RoboMaster 规则与资料";
 
 /** Reads and parses `${webDir}/index.html` once. Throws at boot on a missing file or marker. */
 export async function createSpaHandler(deps: StaticDeps): Promise<SpaHandler> {
@@ -83,26 +85,32 @@ export async function createSpaHandler(deps: StaticDeps): Promise<SpaHandler> {
     });
 
   const metaFor = async (pathname: string): Promise<HeadMeta | null | "plain"> => {
-    if (pathname === "/resources" || pathname === "/resources/") {
-      return resourceHead("规则与资料", "/resources");
-    }
-    if (pathname === "/rules" || pathname === "/rules/") {
-      return resourceHead("规则答疑", "/rules");
-    }
-    const route = headRouteOf(pathname);
+    const path = pathname.replace(/\/$/, "");
+    if (path === WIKI) return pageHead(path, "官方资料", WIKI_DESCRIPTION);
+    if (path === "/rules") return pageHead(path, "规则答疑", "RoboMaster 规则答疑");
+    const route = headRouteOf(path);
     if (route === null) return "plain";
-    // `undefined`: a /kb/:name that does not percent-decode. No document can match
-    // it, so it takes the same 404 path an unknown id does.
     if (route === undefined) return null;
-    if (route.kind === "article") {
-      const id = articleId(route.id);
-      return id ? deps.library.head(id) : null;
+    switch (route.kind) {
+      case "article": {
+        const id = await deps.library.articleByNumber(route.id);
+        return id && deps.library.head(id);
+      }
+      case "entity":
+        return deps.library.entityHead(entityKey(route.id));
+      case "resource": {
+        const page = await deps.library.resourcePage(route.id);
+        return page && pageHead(path, page.title, WIKI_DESCRIPTION);
+      }
+      case "rule": {
+        const { season, number } = route;
+        const rule = await deps.library.ruleAnswer(season, number);
+        return (
+          rule &&
+          pageHead(path, `规则答疑 ${season} #${number}`, `${rule.question} 答：${rule.answer}`)
+        );
+      }
     }
-    if (route.kind === "resource") {
-      const page = await deps.library.resourcePage(route.id);
-      return page ? resourceHead(page.title, `/resources/${page.id}`) : null;
-    }
-    return deps.library.entityHead(entityKey(route.id));
   };
 
   return {
@@ -112,6 +120,16 @@ export async function createSpaHandler(deps: StaticDeps): Promise<SpaHandler> {
       for (const path of ["/favicon.*", "/robots.txt", "/fonts/*"]) {
         app.use(path, cached(SHORT_LIVED), serveStatic({ root: webDir }));
       }
+      // Links from before these pages took the forum's own paths.
+      app.get("/articles/:id", async (c) => {
+        const id = articleId(c.req.param("id"));
+        const meta = id && (await deps.library.head(id));
+        return meta ? c.redirect(meta.path, 308) : html(c, template.plain, 404);
+      });
+      app.get("/resources/:id?", (c) => {
+        const id = c.req.param("id");
+        return c.redirect(id ? `${WIKI}/${encodeURIComponent(id)}` : WIKI, 308);
+      });
       app.get("*", async (c) => {
         const { pathname } = new URL(c.req.url);
         // `/assets/*` and `/fonts/*` land here when serveStatic misses, and a

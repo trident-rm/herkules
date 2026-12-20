@@ -39,8 +39,8 @@ export function AccountPage() {
   const errorText = loginErrorText(loginError);
 
   return (
-    <div className="page">
-      <h1 className="page-title">账户</h1>
+    <div className="screen [--measure:860px]">
+      <h1 className="screen-title mb-4">账户</h1>
       {errorText ? (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{errorText}</AlertDescription>
@@ -48,7 +48,6 @@ export function AccountPage() {
       ) : null}
       {viewer ? (
         <section className={PANEL}>
-          <h2>个人资料</h2>
           <div className="flex flex-wrap items-center gap-[0.9rem]">
             {viewer.avatarUrl ? (
               <Avatar size="lg" className="size-12 border border-line bg-surface-2">

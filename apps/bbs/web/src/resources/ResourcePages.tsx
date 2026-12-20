@@ -1,17 +1,25 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
-import type { ResourceNode, ResourcePage } from "../../../src/library/resources.ts";
+import type {
+  ResourceCatalog,
+  ResourceNode,
+  ResourcePage,
+} from "../../../src/library/resources.ts";
 import { formatDate } from "../lib/format.ts";
+import { FORUM, WIKI } from "../lib/official.ts";
+import { chinese } from "../lib/title.ts";
 import { Lightbox } from "../reader/Lightbox.tsx";
 import { Prose } from "../reader/Prose.tsx";
-import { resourceRoute, resourcesRoute } from "../routes.tsx";
+import { withLocalDocuments } from "../reader/prose.ts";
+import "../reader/reader.css";
+import { documentRoute, documentsRoute } from "../routes.tsx";
 import { NotFound } from "../shell/NotFound.tsx";
 import { usePageTitle } from "../shell/usePageTitle.ts";
 
-const TITLE = "规则与资料";
-const SOURCE = "https://bbs.robomaster.com/wiki/20204847";
+const TITLE = "官方资料";
+const SOURCE = `${FORUM}${WIKI}`;
 
 function findPath(nodes: ResourceNode[], id: string): ResourceNode[] | null {
   for (const node of nodes) {
@@ -29,10 +37,10 @@ function PageList({ nodes }: { nodes: ResourceNode[] }) {
         <li key={node.id}>
           <Link
             className="block py-2.5 text-sm text-ink-2 hover:text-accent"
-            to="/resources/$id"
+            to="/wiki/20204847/$id"
             params={{ id: node.id }}
           >
-            {node.title}
+            {chinese(node.title)}
           </Link>
         </li>
       ))}
@@ -41,13 +49,13 @@ function PageList({ nodes }: { nodes: ResourceNode[] }) {
 }
 
 export function ResourceDirectory() {
-  const { q } = resourcesRoute.useRouteContext();
+  const { q } = documentsRoute.useRouteContext();
   const { data: catalog } = useSuspenseQuery(q.resourceCatalog());
   usePageTitle(TITLE);
 
   return (
-    <div className="page py-10 [--measure:1100px]">
-      <h1 className="page-title mb-3">{TITLE}</h1>
+    <div className="screen">
+      <h1 className="screen-title mb-1.5">{TITLE}</h1>
       <p className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
         <a className="text-accent" href={SOURCE}>
           RoboMaster 官方资料中心 ↗
@@ -67,10 +75,10 @@ export function ResourceDirectory() {
               <h2 className="mb-1 text-lg font-semibold">
                 <Link
                   className="text-ink hover:text-accent"
-                  to="/resources/$id"
+                  to="/wiki/20204847/$id"
                   params={{ id: branch.id }}
                 >
-                  {branch.title}
+                  {chinese(branch.title)}
                 </Link>
               </h2>
               <PageList nodes={branch.children} />
@@ -83,36 +91,36 @@ export function ResourceDirectory() {
 }
 
 export function ResourceReader() {
-  const { id } = resourceRoute.useParams();
-  const { q } = resourceRoute.useRouteContext();
+  const { id } = documentRoute.useParams();
+  const { q } = documentRoute.useRouteContext();
   const { data: catalog } = useSuspenseQuery(q.resourceCatalog());
   const { data: page } = useSuspenseQuery(q.resourcePage(id));
   usePageTitle(page?.title ?? null);
-  if (!page) return <NotFound />;
+  if (!page) return <NotFound title="本站没有这份资料" official={`${SOURCE}/${id}`} />;
 
   const path = findPath(catalog.tree, id);
   const children = path?.at(-1)?.children ?? [];
   return (
-    <div className="page py-8 [--measure:960px]">
+    <div className="screen [--measure:900px]">
       <nav aria-label="资料路径" className="mb-4 text-sm text-muted-foreground">
         <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <li>
-            <Link to="/resources">{TITLE}</Link>
+            <Link to="/wiki/20204847">{TITLE}</Link>
           </li>
           {path?.slice(0, -1).map((node) => (
             <li key={node.id}>
               <span aria-hidden="true" className="mr-2">
                 /
               </span>
-              <Link to="/resources/$id" params={{ id: node.id }}>
-                {node.title}
+              <Link to="/wiki/20204847/$id" params={{ id: node.id }}>
+                {chinese(node.title)}
               </Link>
             </li>
           ))}
         </ol>
       </nav>
       <article className="min-w-0">
-        <h1 className="page-title mb-3">{page.title}</h1>
+        <h1 className="screen-title mb-1.5">{page.title}</h1>
         <p className="mb-7 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
           <span>
             原文更新 <time dateTime={page.updatedAt}>{formatDate(page.updatedAt)}</time>
@@ -126,7 +134,7 @@ export function ResourceReader() {
             <PageList nodes={children} />
           </nav>
         )}
-        <ResourceBody key={page.id} page={page} />
+        <ResourceBody key={page.id} page={page} catalog={catalog} />
         {page.attachments.length > 0 && (
           <section className="mt-6 border-t border-line pt-4">
             <h2 className="mb-2 text-base font-semibold">附件</h2>
@@ -146,11 +154,15 @@ export function ResourceReader() {
   );
 }
 
-function ResourceBody({ page }: { page: ResourcePage }) {
+function ResourceBody({ page, catalog }: { page: ResourcePage; catalog: ResourceCatalog }) {
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null);
+  const html = useMemo(
+    () => withLocalDocuments(page.html, new Set(Object.keys(catalog.updatedAt))),
+    [page, catalog],
+  );
   return (
     <>
-      <Prose html={page.html} onImage={(src, alt) => setImage({ src, alt })} />
+      <Prose html={html} onImage={(src, alt) => setImage({ src, alt })} />
       <Lightbox src={image?.src ?? null} alt={image?.alt ?? ""} onClose={() => setImage(null)} />
     </>
   );

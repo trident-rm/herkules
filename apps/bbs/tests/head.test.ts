@@ -16,7 +16,7 @@ import { APP_ORIGIN } from "./helpers.ts";
 const meta: HeadMeta = {
   title: '【RM2026-开源】步兵底盘 <b>&"quoted"</b>',
   description: "  简介：全国产   方案  ".repeat(30),
-  path: "/articles/01J0000000000000000000000A",
+  path: "/article/2290299",
   type: "article",
   image: "https://cdn.example/1.png?a=1&b=2",
   publishedAt: new Date("2026-03-01T17:30:00.000Z"),
@@ -50,12 +50,8 @@ describe("renderHeadTags", () => {
       "<title>【RM2026-开源】步兵底盘 &lt;b&gt;&amp;&quot;quoted&quot;&lt;/b&gt; · RM 文库</title>",
     );
     expect(out).not.toContain("<b>");
-    expect(out).toContain(
-      `<link rel="canonical" href="${APP_ORIGIN}/articles/01J0000000000000000000000A">`,
-    );
-    expect(out).toContain(
-      `<meta property="og:url" content="${APP_ORIGIN}/articles/01J0000000000000000000000A">`,
-    );
+    expect(out).toContain(`<link rel="canonical" href="${APP_ORIGIN}/article/2290299">`);
+    expect(out).toContain(`<meta property="og:url" content="${APP_ORIGIN}/article/2290299">`);
     expect(out).toContain('<meta property="og:type" content="article">');
     expect(out).toContain(
       '<meta property="og:image" content="https://cdn.example/1.png?a=1&amp;b=2">',
@@ -79,26 +75,39 @@ describe("renderHeadTags", () => {
     expect(out).not.toContain("article:");
     expect(out).toContain('<meta name="twitter:card" content="summary">');
     expect(out).toContain('<meta property="og:type" content="website">');
-    expect(out).toContain(`content="${APP_ORIGIN}/articles/`); // no double slash from a trailing-slash origin
+    expect(out).toContain(`content="${APP_ORIGIN}/article/`); // no double slash from a trailing-slash origin
   });
 });
 
 describe("headRouteOf", () => {
-  it("recognises exactly the two routes", () => {
-    expect(headRouteOf("/articles/01J0000000000000000000000A")).toEqual({
+  it("recognises the detail pages", () => {
+    expect(headRouteOf("/article/2290299")).toEqual({
       kind: "article",
-      id: "01J0000000000000000000000A",
+      id: "2290299",
     });
-    expect(headRouteOf("/articles/01J0000000000000000000000A/")).toEqual({
+    expect(headRouteOf("/article/2290299/")).toEqual({
       kind: "article",
-      id: "01J0000000000000000000000A",
+      id: "2290299",
     });
+    expect(headRouteOf("/wiki/20204847/1969149")).toEqual({ kind: "resource", id: "1969149" });
+    expect(headRouteOf("/rules/2027/759")).toEqual({ kind: "rule", season: 2027, number: 759 });
+    for (const p of ["/article/x", "/article/1/2", "/wiki/20204847/x", "/rules/2027/0"]) {
+      expect(headRouteOf(p), p).toBeUndefined();
+    }
     expect(headRouteOf("/kb/HPM%205361")).toEqual({ kind: "entity", id: "HPM 5361" });
     // `undefined`, not `null`: it IS a metadata route, but no id can match it, so
     // the caller must answer 404 rather than serve the plain shell.
     expect(headRouteOf("/kb/%E2%82")).toBeUndefined(); // malformed percent-encoding
     expect(headRouteOf("/kb/%")).toBeUndefined();
-    for (const p of ["/", "/articles", "/articles/a/b", "/kb", "/search", "/api/articles/x"]) {
+    for (const p of [
+      "/",
+      "/article",
+      "/wiki/20204847",
+      "/rules",
+      "/kb",
+      "/search",
+      "/api/articles/x",
+    ]) {
       expect(headRouteOf(p)).toBeNull();
     }
   });

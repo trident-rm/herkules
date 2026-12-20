@@ -7,6 +7,7 @@ import {
   prepareProse,
   withHeadingIds,
   withImageAlts,
+  withLocalDocuments,
   withLocalLinks,
 } from "../src/reader/prose.ts";
 
@@ -27,15 +28,24 @@ describe("withLocalLinks", () => {
       '<p><a href="https://bbs.robomaster.com/article/1939253" target="_blank" rel="noopener noreferrer nofollow">[1] 自瞄</a> ' +
       '<a href="https://github.com/a/b" target="_blank" rel="noopener noreferrer nofollow">repo</a></p>';
     expect(withLocalLinks(html, links)).toBe(
-      '<p><a href="/articles/01LOCAL" target="_blank" rel="noopener noreferrer nofollow">[1] 自瞄</a> ' +
+      '<p><a href="/article/1939253" target="_blank" rel="noopener noreferrer nofollow">[1] 自瞄</a> ' +
         '<a href="https://github.com/a/b" target="_blank" rel="noopener noreferrer nofollow">repo</a></p>',
     );
   });
 
   it("tolerates a trailing slash and leaves html untouched when nothing resolves", () => {
     const html = '<a href="https://bbs.robomaster.com/article/1939253/">x</a>';
-    expect(withLocalLinks(html, links)).toBe('<a href="/articles/01LOCAL">x</a>');
+    expect(withLocalLinks(html, links)).toBe('<a href="/article/1939253">x</a>');
     expect(withLocalLinks(html, [])).toBe(html);
+  });
+});
+
+describe("withLocalDocuments", () => {
+  it("rewrites links to documents we hold and leaves the rest official", () => {
+    const link = (id: string) => `<a href="https://bbs.robomaster.com/wiki/20204847/${id}">x</a>`;
+    expect(withLocalDocuments(link("1969149") + link("7"), new Set(["1969149"]))).toBe(
+      `<a href="/wiki/20204847/1969149">x</a>${link("7")}`,
+    );
   });
 });
 
@@ -118,7 +128,7 @@ describe("prepareProse", () => {
     });
     expect(prose.deck).toBe("真标题");
     expect(prose.headings).toEqual([{ id: "sec-1", level: 2, text: "一" }]);
-    expect(prose.html).toContain('<a href="/articles/01LOCAL" rel="nofollow">');
+    expect(prose.html).toContain('<a href="/article/1939253" rel="nofollow">');
     expect(prose.html).toContain('alt="图注"');
   });
 

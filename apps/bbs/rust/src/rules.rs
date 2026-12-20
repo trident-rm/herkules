@@ -1,15 +1,12 @@
-//! Read model for the RoboMaster rules Q&A mirror.
+//! Read model for the RoboMaster rules Q&A mirror. The browser holds a whole
+//! season and does its own filtering, so there is no search here.
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sqlx::{FromRow, PgPool, types::Json};
 
-use crate::{
-    library::js_whitespace,
-    resources::{Attachment, serialize_time},
-};
+use crate::resources::{Attachment, serialize_time};
 
-const PAGE_SIZE: usize = 30;
-const MAX_TERMS: usize = 8;
+const LATEST: i64 = 5;
 
 #[derive(Debug, FromRow, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,7 +14,7 @@ pub(crate) struct Answer {
     /// Qingflow's record id. It grows over time, across seasons too.
     pub id: i64,
     pub season: i32,
-    /// The number the panel shows, unique within a season.
+    /// The number the panel shows.
     pub number: i32,
     pub competition: String,
     pub manual: String,
@@ -25,10 +22,19 @@ pub(crate) struct Answer {
     pub team: String,
     pub question: String,
     pub answer: String,
-    pub question_files: Json<Vec<Attachment>>,
-    pub answer_files: Json<Vec<Attachment>>,
     #[serde(serialize_with = "serialize_time")]
     pub updated_at: DateTime<Utc>,
+}
+
+/// An answer with its attachments, whose links are long and expire daily.
+#[derive(Debug, FromRow, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Detail {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub text: Answer,
+    pub question_files: Json<Vec<Attachment>>,
+    pub answer_files: Json<Vec<Attachment>>,
 }
 
 #[derive(Debug, FromRow, Serialize)]
@@ -38,66 +44,48 @@ pub(crate) struct Season {
     pub url: String,
     #[serde(serialize_with = "serialize_time")]
     pub synced_at: DateTime<Utc>,
+    pub count: i32,
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct Answers {
+pub(crate) struct Overview {
     pub seasons: Vec<Season>,
-    pub items: Vec<Answer>,
-    /// Pass as `before` to read the next page.
-    pub next: Option<i64>,
+    pub latest: Vec<Answer>,
 }
 
-#[derive(Debug, Deserialize)]
-pub(crate) struct Query {
-    season: Option<i32>,
-    q: Option<String>,
-    before: Option<i64>,
-}
-
-impl Query {
-    pub fn valid(&self) -> bool {
-        self.season.is_none_or(|season| season > 0)
-            && self.before.is_none_or(|id| id > 0)
-            && self
-                .q
-                .as_deref()
-                .is_none_or(|q| q.trim_matches(js_whitespace).encode_utf16().count() <= 200)
-    }
-}
-
-pub(crate) async fn answers(pool: &PgPool, query: &Query) -> Result<Answers, sqlx::Error> {
-    let terms: Vec<&str> = query
-        .q
-        .as_deref()
-        .unwrap_or_default()
-        .split(js_whitespace)
-        .filter(|term| !term.is_empty())
-        .take(MAX_TERMS)
-        .collect();
-    let seasons =
-        sqlx::query_as("SELECT season, url, synced_at FROM rule_seasons ORDER BY season DESC")
-            .fetch_all(pool)
-            .await?;
-    let mut items: Vec<Answer> = sqlx::query_as(
-        "SELECT * FROM rule_answers WHERE ($1::int IS NULL OR season = $1) \
-         AND ($2::bigint IS NULL OR id < $2) AND NOT EXISTS (\
-         SELECT 1 FROM unnest($3::text[]) term WHERE strpos(lower(concat_ws(' ', \
-         '#' || number, competition, school, team, question, answer)), lower(term)) = 0) \
-         ORDER BY id DESC LIMIT $4",
+pub(crate) async fn overview(pool: &PgPool) -> Result<Overview, sqlx::Error> {
+    let seasons = sqlx::query_as(
+        "SELECT season, url, synced_at, \
+         (SELECT count(*)::int FROM rule_answers a WHERE a.season = s.season) AS count \
+         FROM rule_seasons s ORDER BY season DESC",
     )
-    .bind(query.season)
-    .bind(query.before)
-    .bind(terms)
-    .bind(PAGE_SIZE as i64 + 1)
     .fetch_all(pool)
     .await?;
-    let more = items.len() > PAGE_SIZE;
-    items.truncate(PAGE_SIZE);
-    let next = items.last().filter(|_| more).map(|item| item.id);
-    Ok(Answers {
-        seasons,
-        items,
-        next,
-    })
+    let latest = sqlx::query_as("SELECT * FROM rule_answers ORDER BY id DESC LIMIT $1")
+        .bind(LATEST)
+        .fetch_all(pool)
+        .await?;
+    Ok(Overview { seasons, latest })
+}
+
+pub(crate) async fn season(pool: &PgPool, season: i32) -> Result<Vec<Answer>, sqlx::Error> {
+    sqlx::query_as("SELECT * FROM rule_answers WHERE season = $1 ORDER BY id DESC")
+        .bind(season)
+        .fetch_all(pool)
+        .await
+}
+
+pub(crate) async fn answer(
+    pool: &PgPool,
+    season: i32,
+    number: i32,
+) -> Result<Option<Detail>, sqlx::Error> {
+    // The panel does not promise unique numbers; the newest record wins.
+    sqlx::query_as(
+        "SELECT * FROM rule_answers WHERE season = $1 AND number = $2 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(season)
+    .bind(number)
+    .fetch_optional(pool)
+    .await
 }

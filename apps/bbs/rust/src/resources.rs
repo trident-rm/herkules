@@ -1,4 +1,6 @@
 //! Read models for the RoboMaster Rules and Resources Hub mirror.
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, types::Json};
@@ -38,6 +40,8 @@ pub(crate) struct ChangedPage {
 pub(crate) struct Catalog {
     pub tree: Vec<Node>,
     pub synced_at: Option<String>,
+    /// When the forum last changed each page, by page id.
+    pub updated_at: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -73,7 +77,19 @@ pub(crate) async fn catalog(pool: &PgPool) -> Result<Catalog, sqlx::Error> {
         Some((Json(tree), at)) => (tree, Some(crate::library::iso(at))),
         None => (Vec::new(), None),
     };
-    Ok(Catalog { tree, synced_at })
+    let updated_at = sqlx::query_as::<_, (String, DateTime<Utc>)>(
+        "SELECT id, updated_at FROM resource_pages WHERE NOT staged",
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(|(id, at)| (id, crate::library::iso(at)))
+    .collect();
+    Ok(Catalog {
+        tree,
+        synced_at,
+        updated_at,
+    })
 }
 
 pub(crate) async fn title(pool: &PgPool, id: &str) -> Result<Option<String>, sqlx::Error> {

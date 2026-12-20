@@ -228,9 +228,6 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
       checks++;
       assert.equal((await proxy.app.request("/")).status, 200, "Node still serves the feed SPA");
       checks++;
-      const reader = await proxy.app.request(`/articles/${ID.A}`);
-      assert.ok((await reader.text()).includes("ssr-reader"), "hard navigations use Askama reader");
-      checks++;
       const signed = await fake.signIn(proxy.app, { subject: "native-user", next: "/account" });
       const viewer = await proxy.app.request("/api/me", { headers: { cookie: signed.cookie } });
       assert.equal(viewer.status, 200, "OAuth cookies survive the native proxy");

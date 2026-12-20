@@ -26,19 +26,21 @@ export function EntityPage() {
     [data],
   );
 
-  if (!data || !sections) return <NotFound what="entity" />;
+  if (!data || !sections) return <NotFound title="条目不存在" />;
   const { entity, articles } = data;
 
   return (
-    <div className="page max-w-[900px]">
+    <div className="screen [--measure:900px]">
       <Link
         className="mb-3.5 inline-block text-sm text-muted-foreground hover:text-accent"
         to="/kb"
       >
         ‹ 知识库
       </Link>
-      <span className="eyebrow mb-1 block">条目 · {entity.articleCount} 篇</span>
-      <h1 className="page-title mb-2">{entity.name}</h1>
+      <div className="mb-2 flex items-baseline gap-3">
+        <h1 className="screen-title">{entity.name}</h1>
+        <span className="text-muted-foreground">{entity.articleCount} 篇</span>
+      </div>
 
       <EntitySectionsView sections={sections} renderArticle={renderArticle} />
 

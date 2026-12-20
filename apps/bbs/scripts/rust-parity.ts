@@ -4,7 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { Hono } from "hono";
+import type { ViewerEnv } from "@herkules/oauth-client/hono";
 import { loadHeadTemplate } from "../src/spa/head.ts";
+import { createSpaHandler } from "../src/spa/static.ts";
 import { nativeParity } from "./rust-native-parity.ts";
 import { issuerParity } from "./rust-issuer-parity.ts";
 import { spawn } from "node:child_process";
@@ -107,30 +110,23 @@ try {
       updatedAt: ruleAt,
     })),
   );
-  for (const query of [
-    {},
-    { season: 2026 },
-    { season: 2025 },
-    { before: 800_000_040 },
-    { q: "ega　#3 伸展" },
-    { q: "5% a_b" },
-    { q: " " },
-    { q: "missing" },
-  ]) {
-    const params = new URLSearchParams(
-      Object.entries(query).map(([key, value]): [string, string] => [key, String(value)]),
-    );
-    const response = await fetch(`${origin}/api/rules?${params}`);
-    assert.equal(response.status, 200);
-    assert.deepEqual(
-      await response.json(),
-      await fixture.library.ruleAnswers(query),
-      `rules ${params}`,
-    );
+  for (const [path, expected] of [
+    ["/api/rules", await fixture.library.ruleOverview()],
+    ["/api/rules/2026", await fixture.library.ruleSeason(2026)],
+    ["/api/rules/2025", []],
+    ["/api/rules/2027/3", await fixture.library.ruleAnswer(2027, 3)],
+    ["/api/article-index", { items: await fixture.library.articleIndex() }],
+    ["/api/resources", await fixture.library.resourceCatalog()],
+  ] as const) {
+    const response = await fetch(`${origin}${path}`);
+    assert.equal(response.status, 200, path);
+    assert.deepEqual(await response.json(), json(expected), path);
     checks++;
   }
-  for (const params of ["season=0", "season=x", "before=-1", `q=${"a".repeat(201)}`]) {
-    assert.equal((await fetch(`${origin}/api/rules?${params}`)).status, 400, params);
+  assert.equal((await fetch(`${origin}/api/rules/2027/99`)).status, 404);
+  checks++;
+  for (const path of ["/api/rules/0", "/api/rules/x", "/api/rules/2027/0"]) {
+    assert.equal((await fetch(`${origin}${path}`)).status, 400, path);
     checks++;
   }
   const feedQueries: ArticleListQuery[] = [
@@ -366,32 +362,11 @@ try {
     assert.equal(((await response.json()) as { error: string }).error, "invalid_request");
     checks++;
   }
-  for (const id of [ID.SKIPPED, ID.PENDING]) {
-    assert.equal((await fetch(`${origin}/articles/${id}`)).status, 404);
-    checks++;
-  }
-  const page = await fetch(`${origin}/articles/${ID.A}`);
-  assert.equal(page.status, 200);
+  const { sourceArticleId: number } = (await fixture.library.article(ID.A))!;
+  const byNumber = await fetch(`${origin}/api/articles/${number}`);
+  assert.deepEqual(await byNumber.json(), json(await fixture.library.article(ID.A)));
   checks++;
-  assert.equal(page.headers.get("cache-control"), "no-store");
-  checks++;
-  assert.match(page.headers.get("content-security-policy")!, /default-src 'none'/);
-  checks++;
-  const html = await page.text();
-  const article = (await fixture.library.article(ID.A))!;
-  assert.ok(html.includes(article.contentHtml!), "the initial document contains the article body");
-  checks++;
-  assert.ok(!html.includes("<script"), "reader requires no hydration");
-  checks++;
-  assert.ok(html.includes(`https://bbs.example/articles/${ID.A}`));
-  checks++;
-  const stylesheet = /href="(\/assets\/[^"]+\.css)"/.exec(html)?.[1];
-  assert.ok(stylesheet, "reader references the Vite manifest stylesheet");
-  checks++;
-  const css = await fetch(`${origin}${stylesheet}`);
-  assert.equal(css.status, 200);
-  checks++;
-  assert.match(await css.text(), /ssr-reader/);
+  assert.equal((await fetch(`${origin}/api/articles/999999999`)).status, 404);
   checks++;
   assert.equal((await fetch(`${origin}/healthz`)).status, 200);
   checks++;
@@ -436,7 +411,6 @@ try {
     );
     checks++;
   }
-  assert.equal(css.headers.get("cache-control"), "public, max-age=31536000, immutable");
   const appAsset = /src="(\/assets\/[^"]+\.js)"/.exec(indexHtml)![1];
   const asset = await fetch(`${origin}${appAsset}`);
   assert.equal(asset.status, 200);
@@ -458,24 +432,39 @@ try {
     );
     checks++;
   }
-  assert.equal((await fetch(`${origin}/kb/%`)).status, 404);
-  checks++;
-  // Adversarial metadata and a plain-text fallback must stay escaped in SSR.
-  const edits = postgres(databaseUrl.href, { max: 1 });
-  try {
-    await edits`UPDATE articles SET title = ${'<script>alert("title")</script>'},
-      content_html = NULL, body_text = ${"<img src=x onerror=alert(1)>"} WHERE id = ${ID.A}`;
-    const escaped = await (await fetch(`${origin}/articles/${ID.A}`)).text();
-    assert.ok(!escaped.includes("<script>"));
+  // Detail pages carry the same metadata and statuses from both servers.
+  const spa = await createSpaHandler({
+    webDir: resolve(root, "apps/bbs/dist/client"),
+    library: fixture.library,
+    appOrigin: "https://bbs.example",
+  });
+  const node = new Hono<ViewerEnv>();
+  spa.mount(node);
+  for (const path of [
+    `/article/${number}`,
+    `/articles/${ID.A}`,
+    "/article/999999999",
+    "/article/x",
+    `/articles/${ID.SKIPPED}`,
+    "/articles/x",
+    "/resources",
+    "/resources/1969149",
+    "/wiki/20204847",
+    "/wiki/20204847/1969149",
+    "/rules",
+    "/rules/2027/3",
+    "/rules/2027/99",
+    "/rules/2027/x",
+    "/kb/%",
+  ]) {
+    const [actual, expected] = await Promise.all([
+      fetch(`${origin}${path}`, { redirect: "manual" }),
+      node.request(`https://bbs.example${path}`),
+    ]);
+    assert.equal(actual.status, expected.status, path);
+    assert.equal(actual.headers.get("location"), expected.headers.get("location"), path);
+    if (actual.status !== 308) assert.equal(await actual.text(), await expected.text(), path);
     checks++;
-    assert.ok(!escaped.includes("<img src=x"));
-    checks++;
-    assert.match(escaped, /(?:&lt;|&#60;|&#x3c;)script(?:&gt;|&#62;|&#x3e;)/i);
-    checks++;
-    assert.match(escaped, /(?:&lt;|&#60;|&#x3c;)img/i);
-    checks++;
-  } finally {
-    await edits.end();
   }
   // Model blobs have several historical shapes. Compare lenient normalization
   // and failed/pending state handling against the existing parser.
@@ -504,14 +493,6 @@ try {
       );
       checks++;
     }
-    // Reader heading anchors and sidebar content render in the initial document.
-    await aiEdits`UPDATE articles SET content_html=${"<h2>First &amp; safe</h2><p>body</p><h3>Second &lt;title&gt;</h3>"} WHERE id=${ID.A}`;
-    const sidebar = await (await fetch(`${origin}/articles/${ID.A}`)).text();
-    assert.match(sidebar, /aria-label="文章辅助"/);
-    assert.match(sidebar, /href="#sec-1"/);
-    assert.match(sidebar, /id="sec-2"/);
-    assert.match(sidebar, /reader-side-resources/);
-    checks += 4;
   } finally {
     await aiEdits.end();
   }
@@ -611,7 +592,7 @@ try {
     await edgeEdits.end();
   }
   console.log(
-    `Rust parity passed: ${checks} checks, shared Postgres fixture, rendered reader and Vite CSS`,
+    `Rust parity passed: ${checks} checks, shared Postgres fixture, documents and assets`,
   );
 } finally {
   try {

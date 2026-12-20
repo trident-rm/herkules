@@ -27,6 +27,7 @@ import type {
   ArticleContent,
   ArticleId,
   ArticleImage,
+  ArticleIndexEntry,
   ArticleLink,
   ArticleListQuery,
   ArticleSummary,
@@ -134,6 +135,46 @@ function tryJson(s: string): unknown {
   } catch {
     return null;
   }
+}
+
+// ── the browser's index ─────────────────────────────────────────────────────
+
+const INDEX_SUMMARY_CHARS = 90;
+
+/** The archive id of a fetched article, from its forum post number. */
+export async function getArticleByNumber(
+  deps: LibraryDeps,
+  number: string,
+): Promise<ArticleId | null> {
+  const [row] = await deps.db
+    .select({ id: articles.id })
+    .from(articles)
+    .where(and(eq(articles.sourceArticleId, number), FETCHED));
+  return row ? (row.id as ArticleId) : null;
+}
+
+/** Every fetched article in feed order. */
+export async function getArticleIndex(deps: LibraryDeps): Promise<ArticleIndexEntry[]> {
+  const rows = rowsOf(
+    await deps.db.execute(sql`
+      SELECT ${SUMMARY_COLUMNS}, ${FEED_AT} AS feed_at FROM ${articles} ${AI_JOIN}
+      WHERE ${FETCHED}
+      ORDER BY ${FEED_AT} DESC, ${articles.listingPosition} ASC, ${articles.id} DESC`),
+  );
+  return rows.map((row) => {
+    const article = summaryOf(row);
+    const summary = article.tldr ?? article.excerpt;
+    return {
+      id: article.sourceArticleId,
+      title: article.titleParts.topic,
+      season: article.titleParts.season,
+      team: article.titleParts.team,
+      author: article.author,
+      at: date(row.feed_at)!.toISOString(),
+      tags: article.tags,
+      summary: summary && truncateChars(summary.replace(/\s+/g, " ").trim(), INDEX_SUMMARY_CHARS),
+    };
+  });
 }
 
 // ── the feed ────────────────────────────────────────────────────────────────
@@ -341,8 +382,8 @@ export async function getHead(deps: LibraryDeps, id: ArticleId): Promise<HeadMet
   // so a correlated `article_images.article_id = articles.id` would compare two local columns.
   const row = rowsOf(
     await deps.db.execute(sql`
-      SELECT ${articles.title} AS title, ${articles.introduction} AS introduction,
-        substr(${articles.bodyText}, 1, 300) AS body_head, ${articles.author} AS author,
+      SELECT ${articles.sourceArticleId} AS source_article_id, ${articles.title} AS title,
+        ${articles.introduction} AS introduction, substr(${articles.bodyText}, 1, 300) AS body_head, ${articles.author} AS author,
         ${articles.publishedAt} AS published_at,
         (SELECT ${articleImages.url} FROM ${articleImages} WHERE ${articleImages.articleId} = ${articles.id}
            ORDER BY ${articleImages.position} LIMIT 1) AS image
@@ -353,7 +394,7 @@ export async function getHead(deps: LibraryDeps, id: ArticleId): Promise<HeadMet
   return {
     title,
     description: excerptOf(str(row.introduction), str(row.body_head)) ?? title,
-    path: `/articles/${id}`,
+    path: `/article/${String(row.source_article_id)}`,
     type: "article",
     image: str(row.image),
     publishedAt: date(row.published_at),

@@ -35,7 +35,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 
 import type { ArticleId, Cursor, Library, Viewer } from "../library/index.ts";
-import { QueryError, entityKey } from "../library/index.ts";
+import { QueryError, articleId, entityKey } from "../library/index.ts";
 import * as s from "./schemas.ts";
 
 export interface ApiDeps {
@@ -78,7 +78,9 @@ const resourceParam = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/) });
 
 export function createApi(deps: ApiDeps) {
   const lib = deps.library;
-  const id = (raw: string) => raw.toUpperCase() as ArticleId;
+  /** `null` when a forum post number names nothing we hold. */
+  const ref = async (raw: string): Promise<ArticleId | null> =>
+    articleId(raw) ?? (await lib.articleByNumber(raw));
   let lastArticleReadErrorAt: number | undefined;
 
   const reportArticleReadError = (error: Error) => {
@@ -94,74 +96,89 @@ export function createApi(deps: ApiDeps) {
     }
   };
 
-  return new Hono<ViewerEnv>()
-    .basePath("/api")
-    .use("*", deps.oauth.viewer())
-    .onError((err, c) => {
-      if (err instanceof QueryError) {
-        return c.json({ error: err.code, error_description: err.message }, 400);
-      }
-      deps.onError?.(err);
-      return c.json({ error: "internal", error_description: "internal error" }, 500);
-    })
-    .get("/articles", query(s.articleListQuery), async (c) => {
-      const q = c.req.valid("query");
-      return c.json(await lib.articles({ ...q, cursor: q.cursor as Cursor | undefined }));
-    })
-    .get("/articles/:id", param(idParam), async (c) => {
-      const article = await lib.article(id(c.req.valid("param").id));
-      if (!article) return c.json(notFound, 404);
-      if (deps.onArticleRead) {
-        try {
-          await deps.onArticleRead(article.id);
-        } catch (e) {
-          reportArticleReadError(e as Error);
+  return (
+    new Hono<ViewerEnv>()
+      .basePath("/api")
+      .use("*", deps.oauth.viewer())
+      .onError((err, c) => {
+        if (err instanceof QueryError) {
+          return c.json({ error: err.code, error_description: err.message }, 400);
         }
-      }
-      return c.json(article);
-    })
-    .get("/articles/:id/content", param(idParam), query(s.contentQuery), async (c) => {
-      const { format } = c.req.valid("query");
-      const content = await lib.content(id(c.req.valid("param").id), format);
-      if (!content) return c.json(notFound, 404);
-      return c.body(content.body, 200, {
-        "content-type": CONTENT_TYPES[content.format],
-        "x-content-format": content.format,
-        "x-content-type-options": "nosniff",
-      });
-    })
-    .get("/articles/:id/ai", param(idParam), async (c) => {
-      const ai = await lib.ai(id(c.req.valid("param").id));
-      return ai ? c.json(ai) : c.json(notFound, 404);
-    })
-    .get("/tags", async (c) => c.json(await lib.tags()))
-    .get("/resources", async (c) => c.json(await lib.resourceCatalog()))
-    .get("/resources/:id", param(resourceParam), async (c) => {
-      const page = await lib.resourcePage(c.req.valid("param").id);
-      return page ? c.json(page) : c.json(notFound, 404);
-    })
-    .get("/rules", query(s.ruleQuery), async (c) =>
-      c.json(await lib.ruleAnswers(c.req.valid("query"))),
-    )
-    .get("/search", query(s.searchQuery), async (c) => {
-      const q = c.req.valid("query");
-      return c.json(await lib.search({ ...q, cursor: q.cursor as Cursor | undefined }));
-    })
-    .get("/kb/browse", query(s.kbBrowseQuery), async (c) =>
-      c.json(await lib.kbBrowse(c.req.valid("query"))),
-    )
-    .get("/kb/entities", query(s.entityListQuery), async (c) =>
-      c.json({ items: await lib.entities(c.req.valid("query")) }),
-    )
-    .get("/kb/entities/:name", param(nameParam), async (c) => {
-      const detail = await lib.entity(entityKey(c.req.valid("param").name));
-      return detail ? c.json(detail) : c.json(notFound, 404);
-    })
-    .get("/status", async (c) => c.json(await lib.status()))
-    .get("/viewer", async (c) => c.json({ viewer: await viewerOf(c.var.principal, deps.userInfo) }))
-    .get("/me", deps.oauth.guard({ role: "member" }), async (c) =>
-      c.json(await viewerOf(c.var.principal, deps.userInfo)),
-    );
+        deps.onError?.(err);
+        return c.json({ error: "internal", error_description: "internal error" }, 500);
+      })
+      .get("/articles", query(s.articleListQuery), async (c) => {
+        const q = c.req.valid("query");
+        return c.json(await lib.articles({ ...q, cursor: q.cursor as Cursor | undefined }));
+      })
+      // Not `/articles/index`: the typed client drops a trailing `index` segment.
+      .get("/article-index", async (c) => c.json({ items: await lib.articleIndex() }))
+      .get("/articles/:id", param(idParam), async (c) => {
+        const id = await ref(c.req.valid("param").id);
+        const article = id && (await lib.article(id));
+        if (!article) return c.json(notFound, 404);
+        if (deps.onArticleRead) {
+          try {
+            await deps.onArticleRead(article.id);
+          } catch (e) {
+            reportArticleReadError(e as Error);
+          }
+        }
+        return c.json(article);
+      })
+      .get("/articles/:id/content", param(idParam), query(s.contentQuery), async (c) => {
+        const { format } = c.req.valid("query");
+        const id = await ref(c.req.valid("param").id);
+        const content = id && (await lib.content(id, format));
+        if (!content) return c.json(notFound, 404);
+        return c.body(content.body, 200, {
+          "content-type": CONTENT_TYPES[content.format],
+          "x-content-format": content.format,
+          "x-content-type-options": "nosniff",
+        });
+      })
+      .get("/articles/:id/ai", param(idParam), async (c) => {
+        const id = await ref(c.req.valid("param").id);
+        const ai = id && (await lib.ai(id));
+        return ai ? c.json(ai) : c.json(notFound, 404);
+      })
+      .get("/tags", async (c) => c.json(await lib.tags()))
+      .get("/resources", async (c) => c.json(await lib.resourceCatalog()))
+      .get("/resources/:id", param(resourceParam), async (c) => {
+        const page = await lib.resourcePage(c.req.valid("param").id);
+        return page ? c.json(page) : c.json(notFound, 404);
+      })
+      .get("/rules", async (c) => c.json(await lib.ruleOverview()))
+      .get("/rules/:season", param(s.ruleSeasonParam), async (c) =>
+        c.json(await lib.ruleSeason(c.req.valid("param").season)),
+      )
+      .get("/rules/:season/:number", param(s.ruleAnswerParam), async (c) => {
+        const { season, number } = c.req.valid("param");
+        const answer = await lib.ruleAnswer(season, number);
+        return answer ? c.json(answer) : c.json(notFound, 404);
+      })
+      .get("/search", query(s.searchQuery), async (c) => {
+        const q = c.req.valid("query");
+        return c.json(await lib.search({ ...q, cursor: q.cursor as Cursor | undefined }));
+      })
+      .get("/kb/browse", query(s.kbBrowseQuery), async (c) =>
+        c.json(await lib.kbBrowse(c.req.valid("query"))),
+      )
+      .get("/kb/entities", query(s.entityListQuery), async (c) =>
+        c.json({ items: await lib.entities(c.req.valid("query")) }),
+      )
+      .get("/kb/entities/:name", param(nameParam), async (c) => {
+        const detail = await lib.entity(entityKey(c.req.valid("param").name));
+        return detail ? c.json(detail) : c.json(notFound, 404);
+      })
+      .get("/status", async (c) => c.json(await lib.status()))
+      .get("/viewer", async (c) =>
+        c.json({ viewer: await viewerOf(c.var.principal, deps.userInfo) }),
+      )
+      .get("/me", deps.oauth.guard({ role: "member" }), async (c) =>
+        c.json(await viewerOf(c.var.principal, deps.userInfo)),
+      )
+  );
 }
 
 /** What `hc<AppType>` is instantiated with in the SPA. Exported as a type only. */

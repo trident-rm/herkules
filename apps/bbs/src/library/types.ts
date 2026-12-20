@@ -24,6 +24,24 @@ export function articleId(raw: string): ArticleId | null {
   return /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(raw) ? (raw.toUpperCase() as ArticleId) : null;
 }
 
+/** The forum's own post number: digits, no leading zero. */
+export function isForumId(raw: string): boolean {
+  return /^[1-9]\d{0,18}$/.test(raw);
+}
+
+/** One article in the browser's index: enough to list, group and filter it. */
+export interface ArticleIndexEntry {
+  /** The forum's post number, which is also our URL. */
+  readonly id: string;
+  readonly title: string;
+  readonly season: string | null;
+  readonly team: string | null;
+  readonly author: string | null;
+  readonly at: string;
+  readonly tags: readonly string[];
+  readonly summary: string | null;
+}
+
 /** rm-wenku's `entity_key()`: keep `\p{L}\p{N}`, lower-case. Total, never fails. */
 export function entityKey(nameOrKey: string): EntityKey {
   return nameOrKey.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase() as EntityKey;
@@ -364,7 +382,7 @@ export interface LibraryStatus {
   readonly importedAt: Date | null;
 }
 
-/** What spa/head.ts injects for /articles/:id and /kb/:name. Two columns, no children. */
+/** What spa/head.ts injects for /article/:number and /kb/:name. Two columns, no children. */
 export interface HeadMeta {
   readonly title: string;
   readonly description: string;

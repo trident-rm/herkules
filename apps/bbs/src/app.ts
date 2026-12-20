@@ -8,7 +8,7 @@
  *   GET  /login  GET /callback  POST /logout   @herkules/oauth-client routes       (anon)
  *   GET  /api/*                         oauth.viewer() then api/routes.ts          (anon; /api/me guarded)
  *   GET  /assets/*                      immutable static                           (anon)
- *   GET  *                              SPA shell, head-injected for /articles/:id and /kb/:name; 404 shell for unknown ids
+ *   GET  *                              SPA shell, head-injected for detail pages; 404 shell for unknown ids
  *
  * ROUTE ORDER IS LOAD-BEARING: the SPA fallback is `app.get("*")` and is
  * registered last, or it swallows the API's 404s and turns them into HTML
@@ -74,7 +74,7 @@ export function createApp(deps: AppDeps) {
     const origin = deps.nativeRustOrigin;
     app.on(
       ["GET", "POST", "DELETE", "PUT", "PATCH", "OPTIONS", "HEAD"],
-      ["/api/*", "/mcp/bbs", "/mcp/bbs/healthz", "/login", "/callback", "/logout", "/articles/:id"],
+      ["/api/*", "/mcp/bbs", "/mcp/bbs/healthz", "/login", "/callback", "/logout"],
       async (c) => {
         const url = new URL(c.req.url);
         const upstream = new URL(url.pathname + url.search, origin);

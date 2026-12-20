@@ -64,8 +64,6 @@ export function StatusTiles({ status }: { status: LibraryStatusDTO }) {
           {crawler.backfillCompletedAt
             ? `已于 ${formatDate(crawler.backfillCompletedAt)} 完成`
             : "尚未完成"}
-          <br />
-          抓取仍在原服务器上运行
         </span>
       </Card>
     </div>

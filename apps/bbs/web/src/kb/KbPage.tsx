@@ -4,26 +4,23 @@
  * shows, so the tallies always agree with the current filter (`kb/model.ts`).
  */
 import { Badge } from "@herkules/ui/components/badge";
-import { Button } from "@herkules/ui/components/button";
-import { Input } from "@herkules/ui/components/input";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { FormEvent } from "react";
+import { Bot, Compass, FileText } from "lucide-react";
 
 import type { KbBrowseDTO } from "../../../src/api/dto.ts";
 import { Disclosure } from "../shell/Disclosure.tsx";
 import { kbRoute } from "../routes.tsx";
+import { FacetBar } from "../shell/facets.tsx";
 import { usePageTitle } from "../shell/usePageTitle.ts";
-import type { KbSearch } from "../url.ts";
 import { KbCardBody } from "./KbCard.tsx";
 import type { KbCardDTO } from "./KbCard.tsx";
+import { LIST } from "../articles/ArticleRow.tsx";
 import { PITFALL_LIMIT, countEntities, roundRobin, splitEntities } from "./model.ts";
 
 type FacetCount = KbBrowseDTO["genres"][number];
-/** A `<Link search>` updater: the current URL state in, the next one out. */
-type Patch = (value: string | undefined) => (s: KbSearch) => KbSearch;
 
-const CHIP = "font-mono [&_small]:ml-[5px] [&_small]:text-[11px] [&_small]:opacity-70";
+const CHIP = "font-normal [&_small]:ml-[5px] [&_small]:text-[11px] [&_small]:opacity-70";
 
 export function KbPage() {
   usePageTitle("知识库");
@@ -31,15 +28,6 @@ export function KbPage() {
   const { q } = kbRoute.useRouteContext();
   const { data } = useSuspenseQuery(q.kbBrowse(search));
   const navigate = useNavigate();
-
-  const onSearch = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    // `FormData.get` widens to `File`; a `<input type="search">` can only be a string.
-    const raw = new FormData(event.currentTarget).get("q");
-    const text = typeof raw === "string" ? raw.trim() : "";
-    // The KB box is the ranked endpoint scoped to KB text, not a facet filter.
-    void navigate({ to: "/search", search: { q: text, scope: "kb" } });
-  };
 
   const cards = data.cards;
   // `roundRobin` is generic over lists, so the card each pitfall came from is
@@ -52,70 +40,51 @@ export function KbPage() {
   const { common, rest } = splitEntities(tallies);
 
   return (
-    <div className="page [--measure:1120px]">
-      <h1 className="page-title">知识库</h1>
-      <p className="max-w-[64rem] leading-[1.75] text-ink-2">
-        每篇文章的 AI
-        概览同时提取一份结构化条目：结论、成熟度、用到的型号与库、带单位的参数、作者做过的取舍和踩过的坑。
-        这里按体裁、领域和兵种筛选；下面汇总当前这些文章的踩坑与出现最多的条目，点开一个条目可跨队伍对比。
-      </p>
-
-      <form
-        className="mt-4 mb-1 flex max-w-[560px] gap-2 max-md:max-w-none"
-        onSubmit={onSearch}
-        role="search"
-      >
-        <Input
-          type="search"
-          name="q"
-          className="bg-surface"
-          defaultValue={search.q ?? ""}
-          placeholder="搜知识库：EtherCAT、卡弹、CAN FD、减速比…"
-          aria-label="搜索知识库"
-          autoComplete="off"
-        />
-        <Button type="submit">搜索</Button>
-      </form>
-
-      <div className="mt-5 mb-1 flex flex-col gap-2">
-        <FacetRow
-          lead="体裁"
-          items={data.genres}
-          current={search.genre}
-          patch={(genre) => (s) => ({ ...s, genre })}
-        />
-        <FacetRow
-          lead="领域"
-          items={data.domains}
-          current={search.domain}
-          patch={(domain) => (s) => ({ ...s, domain })}
-        />
-        <FacetRow
-          lead="兵种"
-          items={data.robotTypes}
-          current={search.robot}
-          patch={(robot) => (s) => ({ ...s, robot })}
-        />
+    <div className="screen">
+      <div className="mb-3 flex items-baseline gap-3">
+        <h1 className="screen-title">知识库</h1>
+        <span className="text-muted-foreground">{data.total}</span>
       </div>
-
-      <p className="meta mt-2.5">当前筛选：{data.total} 篇文章</p>
-
-      <div className="mt-3.5 grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-12">
-        {/* First in the DOM (it is the page's teaser), right rail on wide screens:
-            grid placement, not `order`, so a narrow screen reads in DOM order. */}
+      <FacetBar
+        groups={[
+          {
+            key: "genre",
+            label: "体裁",
+            icon: FileText,
+            value: search.genre,
+            options: named(data.genres),
+          },
+          {
+            key: "domain",
+            label: "领域",
+            icon: Compass,
+            value: search.domain,
+            options: named(data.domains),
+          },
+          {
+            key: "robot",
+            label: "兵种",
+            icon: Bot,
+            value: search.robot,
+            options: named(data.robotTypes),
+          },
+        ]}
+        onChange={(key, value) => void navigate({ to: "/kb", search: { ...search, [key]: value } })}
+      />
+      <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-12">
         <aside
-          className="flex flex-col gap-6 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:[scrollbar-width:thin]"
+          className="flex flex-col gap-6 max-lg:order-last lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:[scrollbar-width:thin]"
           aria-label="汇总"
         >
           {pitfalls.length > 0 && (
             <section>
-              <h2 className="eyebrow m-0 mb-2.5">踩坑速览</h2>
+              <h2 className="mb-2.5 text-[13px] font-semibold">踩坑速览</h2>
               <ul className="flex flex-col gap-3 text-[13.5px] leading-relaxed text-ink-2">
                 {pitfalls.map(({ card, text }, i) => (
                   <li className="border-l-2 border-warn pl-3" key={`${card.articleId}-${i}`}>
                     {text}
                     <Link
-                      className="mt-0.5 block font-mono text-[11.5px] text-muted-foreground hover:text-accent"
+                      className="mt-0.5 block text-xs text-muted-foreground hover:text-accent"
                       to="/articles/$id"
                       params={{ id: card.articleId }}
                     >
@@ -128,7 +97,7 @@ export function KbPage() {
           )}
           {common.length > 0 && (
             <section>
-              <h2 className="eyebrow m-0 mb-2.5">常见条目</h2>
+              <h2 className="mb-2.5 text-[13px] font-semibold">常见条目</h2>
               <div className="flex flex-wrap gap-1.5">
                 {common.map((e) => (
                   <Badge variant="outline" className={CHIP} key={e.name} asChild>
@@ -162,8 +131,8 @@ export function KbPage() {
           )}
         </aside>
 
-        <ol className="flex flex-col lg:col-start-1 lg:row-start-1">
-          {cards.length === 0 && <li className="py-6 text-muted-foreground">没有匹配的条目</li>}
+        <ol className={`${LIST} m-0 flex list-none flex-col p-0 lg:col-start-1 lg:row-start-1`}>
+          {cards.length === 0 && <li className="p-4 text-muted-foreground">没有匹配的条目</li>}
           {cards.map((card) => (
             <Card key={card.articleId} card={card} />
           ))}
@@ -173,52 +142,14 @@ export function KbPage() {
   );
 }
 
-function FacetRow({
-  lead,
-  items,
-  current,
-  patch,
-}: {
-  lead: string;
-  items: readonly FacetCount[];
-  current: string | undefined;
-  patch: Patch;
-}) {
-  // A stale filter with no cards left still needs its chip, or it cannot be cleared.
-  if (items.length === 0 && !current) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <span className="eyebrow min-w-[3em]">{lead}</span>
-      {items.map((item) => {
-        const active = current === item.name;
-        return (
-          <Badge
-            variant={active ? "default" : "outline"}
-            className={`${CHIP} px-2.5 py-1 text-[13px]`}
-            key={item.name}
-            asChild
-          >
-            <Link
-              to="/kb"
-              // Clicking the active chip clears the axis: the chip is the toggle.
-              search={patch(active ? undefined : item.name)}
-              aria-current={active ? "true" : undefined}
-            >
-              {item.name}
-              <small>{item.count}</small>
-            </Link>
-          </Badge>
-        );
-      })}
-    </div>
-  );
-}
+const named = (items: readonly FacetCount[]) =>
+  items.map(({ name, count }) => ({ value: name, count }));
 
 function Card({ card }: { card: KbCardDTO }) {
   // Cards carry the raw forum title (no `titleParts` on the KB wire), so it is shown as-is.
   const entities = card.entities.slice(0, 6);
   return (
-    <li className="grid gap-1.5 border-t border-line-2 py-[18px]">
+    <li className="grid gap-1.5 border-t border-line-2 px-4 py-3.5 first:border-t-0">
       <h2 className="m-0 font-body text-base leading-[1.4] font-semibold [&_a]:text-ink [&_a:hover]:text-accent">
         <Link to="/articles/$id" params={{ id: card.articleId }}>
           {card.title}
