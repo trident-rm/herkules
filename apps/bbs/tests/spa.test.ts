@@ -108,6 +108,18 @@ describe("createSpaHandler", () => {
     }
   });
 
+  it("serves canonical public URLs as XML", async () => {
+    const res = await get("/sitemap.xml");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe(SHORT_LIVED);
+    const xml = await res.text();
+    expect(xml).toContain("<urlset");
+    expect(xml).toContain(`<loc>${APP_ORIGIN}/wiki/20204847/2</loc>`);
+    expect(xml).toContain(`<loc>${APP_ORIGIN}/kb/${FAKE.entityName}</loc>`);
+    expect(xml).not.toContain("/resources/");
+  });
+
   it("serves hashed assets as immutable and root files as short-lived", async () => {
     const asset = await get("/assets/index-DEADBEEF.js");
     expect(asset.status).toBe(200);

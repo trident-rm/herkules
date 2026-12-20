@@ -7,22 +7,18 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   notFound,
   redirect,
   stripSearchParams,
 } from "@tanstack/react-router";
 
 import { AboutPage } from "./about/AboutPage.tsx";
-import { AccountPage } from "./account/AccountPage.tsx";
 import type { BbsApi } from "./api/client.ts";
 import type { Queries } from "./api/queries.ts";
-import { BookmarksPage } from "./bookmarks/BookmarksPage.tsx";
 import { seasonsOf, type Target } from "./bookmarks/model.ts";
-import { ProfilePage } from "./bookmarks/ProfilePage.tsx";
 import { ArticlesPage } from "./articles/ArticlesPage.tsx";
 import { HomePage } from "./home/HomePage.tsx";
-import { EntityPage } from "./kb/EntityPage.tsx";
-import { KbPage } from "./kb/KbPage.tsx";
 import { ArticlePage } from "./reader/ArticlePage.tsx";
 import { ResourceDirectory, ResourceReader } from "./resources/ResourcePages.tsx";
 import { RulesPage } from "./rules/RulesPage.tsx";
@@ -31,7 +27,6 @@ import { App } from "./shell/App.tsx";
 import { NotFound } from "./shell/NotFound.tsx";
 import { RouteError } from "./shell/RouteError.tsx";
 import { FeedSkeleton, ReaderSkeleton } from "./shell/Skeletons.tsx";
-import { StatusPage } from "./status/StatusPage.tsx";
 import {
   accountSearch,
   articleFilter,
@@ -138,7 +133,7 @@ export const kbRoute = createRoute({
   validateSearch: kbSearch,
   loaderDeps: ({ search }) => search,
   loader: ({ context: { queryClient, q }, deps }) => queryClient.ensureQueryData(q.kbBrowse(deps)),
-  component: KbPage,
+  component: lazyRouteComponent(() => import("./kb/KbPage.tsx"), "KbPage"),
 });
 
 export const entityRoute = createRoute({
@@ -147,7 +142,7 @@ export const entityRoute = createRoute({
   path: "/kb/$name",
   loader: ({ context: { queryClient, q }, params }) =>
     queryClient.ensureQueryData(q.entity(params.name)),
-  component: EntityPage,
+  component: lazyRouteComponent(() => import("./kb/EntityPage.tsx"), "EntityPage"),
 });
 
 export const documentsRoute = createRoute({
@@ -215,7 +210,7 @@ export const statusRoute = createRoute({
   errorComponent,
   path: "/status",
   loader: ({ context: { queryClient, q } }) => queryClient.ensureQueryData(q.status()),
-  component: StatusPage,
+  component: lazyRouteComponent(() => import("./status/StatusPage.tsx"), "StatusPage"),
 });
 
 export const aboutRoute = createRoute({
@@ -234,7 +229,7 @@ export const accountRoute = createRoute({
     const { viewer } = await queryClient.ensureQueryData(q.viewer());
     if (viewer) await queryClient.ensureQueryData(q.tokens());
   },
-  component: AccountPage,
+  component: lazyRouteComponent(() => import("./account/AccountPage.tsx"), "AccountPage"),
 });
 
 /** Titles come from the same lists the other pages use. */
@@ -256,7 +251,7 @@ export const bookmarksRoute = createRoute({
     if (viewer) await loadTitles(context, (await queryClient.ensureQueryData(q.bookmarks())).items);
   },
   pendingComponent: FeedSkeleton,
-  component: BookmarksPage,
+  component: lazyRouteComponent(() => import("./bookmarks/BookmarksPage.tsx"), "BookmarksPage"),
 });
 
 export const profileRoute = createRoute({
@@ -271,7 +266,7 @@ export const profileRoute = createRoute({
     if (profile) await loadTitles(context, profile.items);
   },
   pendingComponent: FeedSkeleton,
-  component: ProfilePage,
+  component: lazyRouteComponent(() => import("./bookmarks/ProfilePage.tsx"), "ProfilePage"),
 });
 
 export const routeTree = rootRoute.addChildren([

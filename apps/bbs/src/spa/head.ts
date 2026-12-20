@@ -62,11 +62,13 @@ export function loadHeadTemplate(indexHtml: string): HeadTemplate {
  * Description whitespace-collapsed and cut at 200 chars; `og:url` = appOrigin + meta.path.
  */
 export function renderHeadTags(meta: HeadMeta, appOrigin: string): string {
-  const title = escapeAttribute(`${meta.title} · ${SITE_TITLE}`);
+  const title = escapeAttribute(meta.title);
+  const origin = appOrigin.replace(/\/$/, "");
+  const image = meta.image || `${origin}/assets/share-card-v1.png`;
   const description = escapeAttribute(cutDescription(meta.description));
-  const url = escapeAttribute(`${appOrigin.replace(/\/$/, "")}${meta.path}`);
+  const url = escapeAttribute(`${origin}${meta.path}`);
   const lines = [
-    `<title>${title}</title>`,
+    `<title>${title} · ${escapeAttribute(SITE_TITLE)}</title>`,
     `<meta name="description" content="${description}">`,
     `<link rel="canonical" href="${url}">`,
     `<meta property="og:type" content="${meta.type}">`,
@@ -75,7 +77,7 @@ export function renderHeadTags(meta: HeadMeta, appOrigin: string): string {
     `<meta property="og:url" content="${url}">`,
     `<meta property="og:site_name" content="${escapeAttribute(SITE_TITLE)}">`,
   ];
-  if (meta.image) lines.push(`<meta property="og:image" content="${escapeAttribute(meta.image)}">`);
+  lines.push(`<meta property="og:image" content="${escapeAttribute(image)}">`);
   if (meta.publishedAt) {
     lines.push(
       `<meta property="article:published_time" content="${meta.publishedAt.toISOString()}">`,
@@ -84,9 +86,7 @@ export function renderHeadTags(meta: HeadMeta, appOrigin: string): string {
   if (meta.author) {
     lines.push(`<meta property="article:author" content="${escapeAttribute(meta.author)}">`);
   }
-  lines.push(
-    `<meta name="twitter:card" content="${meta.image ? "summary_large_image" : "summary"}">`,
-  );
+  lines.push(`<meta name="twitter:card" content="summary_large_image">`);
   return lines.join("\n");
 }
 

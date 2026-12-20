@@ -66,14 +66,16 @@ describe("renderHeadTags", () => {
     expect(description.length).toBeLessThanOrEqual(200);
     expect(description.endsWith("…")).toBe(true);
   });
-  it("omits image, published_time and author when absent and uses the summary card", () => {
+  it("uses the branded image when absent and omits missing article metadata", () => {
     const out = renderHeadTags(
       { ...meta, image: null, publishedAt: null, author: null, type: "website", description: "x" },
       `${APP_ORIGIN}/`,
     );
-    expect(out).not.toContain("og:image");
+    expect(out).toContain(
+      `<meta property="og:image" content="${APP_ORIGIN}/assets/share-card-v1.png">`,
+    );
     expect(out).not.toContain("article:");
-    expect(out).toContain('<meta name="twitter:card" content="summary">');
+    expect(out).toContain('<meta name="twitter:card" content="summary_large_image">');
     expect(out).toContain('<meta property="og:type" content="website">');
     expect(out).toContain(`content="${APP_ORIGIN}/article/`); // no double slash from a trailing-slash origin
   });

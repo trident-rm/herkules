@@ -50,6 +50,7 @@ reqwest = { version = "0.13", default-features = false, features = [
   "stream",
   "gzip",
 ] }
+resvg = { version = "0.47", default-features = false, features = ["text", "system-fonts"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", features = ["ws"] }
