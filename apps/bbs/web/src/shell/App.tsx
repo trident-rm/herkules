@@ -38,6 +38,9 @@ export function App() {
             <Link className={NAV} to="/resources" activeProps={ACTIVE}>
               规则与资料
             </Link>
+            <Link className={NAV} to="/rules" activeProps={ACTIVE}>
+              规则答疑
+            </Link>
             <Link className={NAV} to="/tags" activeProps={ACTIVE}>
               标签
             </Link>

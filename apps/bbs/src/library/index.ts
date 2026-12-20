@@ -32,6 +32,8 @@ import { getArticle, getArticleAi, getContent, getHead, listArticles } from "./a
 import { getEntity, getEntityHead, kbBrowse, listEntities } from "./kb.ts";
 import { getResourceCatalog, getResourcePage } from "./resources.ts";
 import type { ResourceCatalog, ResourcePage } from "./resources.ts";
+import { getRuleAnswers } from "./rules.ts";
+import type { RuleAnswers, RuleQuery } from "./rules.ts";
 import { search } from "./search.ts";
 import { getStatus } from "./status.ts";
 import { getTags } from "./tags.ts";
@@ -94,6 +96,7 @@ export interface Library {
   status(): Promise<LibraryStatus>;
   resourceCatalog(): Promise<ResourceCatalog>;
   resourcePage(id: string): Promise<ResourcePage | null>;
+  ruleAnswers(query: RuleQuery): Promise<RuleAnswers>;
 }
 
 export function createLibrary(deps: LibraryDeps): Library {
@@ -112,5 +115,6 @@ export function createLibrary(deps: LibraryDeps): Library {
     status: () => getStatus(deps),
     resourceCatalog: () => getResourceCatalog(deps.db),
     resourcePage: (id) => getResourcePage(deps.db, id),
+    ruleAnswers: (query) => getRuleAnswers(deps.db, query),
   };
 }

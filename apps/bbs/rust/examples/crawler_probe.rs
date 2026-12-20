@@ -57,7 +57,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let corpus = Corpus { pool: pool.clone() };
                 let out = match v["op"].as_str().unwrap() {
                     "guard" => {
-                        let guard = Guard::load(pool.clone(), Policy::default()).await?;
+                        let guard =
+                            Guard::load(pool.clone(), source::GUARD_ID, Policy::default()).await?;
                         let result = guard.acquire().await;
                         let out = match result {
                             Ok(()) => json!("acquired"),
@@ -76,6 +77,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         // Limits disabled only in this fixture executable. Production CLI is fixed-policy.
                         let guard = Guard::load(
                             pool.clone(),
+                            source::GUARD_ID,
                             Policy {
                                 spacing: 0,
                                 jitter: 0,

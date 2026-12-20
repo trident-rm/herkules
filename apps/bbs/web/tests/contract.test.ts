@@ -8,7 +8,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { resourceCatalog, resourcePages } from "../../src/db/schema.ts";
+import { resourceCatalog, resourcePages, ruleAnswers, ruleSeasons } from "../../src/db/schema.ts";
 import type { TestBbs } from "../../tests/helpers.ts";
 import { APP_ORIGIN, createTestBbs, fetchVia } from "../../tests/helpers.ts";
 import { ApiError, createApi } from "../src/api/client.ts";
@@ -170,6 +170,56 @@ describe("q.* against the real app (fixture corpus)", () => {
     expect(await qc.fetchQuery(q.resourcePage("804051"))).toBeNull();
     expect(await qc.fetchQuery(q.resourcePage("99999"))).toBeNull();
     expect((await caught(api.resourcePage("bad-id"))).status).toBe(400);
+  });
+
+  it("pages and searches the rules answers of every season", async () => {
+    expect(await api.rules({})).toEqual({ seasons: [], items: [], next: null });
+    const at = new Date("2026-12-17T09:34:20Z");
+    const answer = (id: number, season: number, question: string) => ({
+      id,
+      season,
+      number: id % 100,
+      competition: "超级对抗赛 University Championship",
+      manual: "规则手册 Rules Manual",
+      school: "复旦大学",
+      team: "星云EGA",
+      question,
+      answer: "允许。",
+      questionFiles: [{ name: "图一.png", url: "https://qingflow.com/a.png?signature=x" }],
+      answerFiles: [],
+      updatedAt: at,
+    });
+    const url = "https://qingflow.com/appView/a/shareView/b";
+    await bbs.service.db.insert(ruleSeasons).values([
+      { season: 2026, url, syncedAt: at },
+      { season: 2027, url, syncedAt: at },
+    ]);
+    await bbs.service.db
+      .insert(ruleAnswers)
+      .values([
+        answer(101, 2026, "损耗 100% 时如何处理？"),
+        ...Array.from({ length: 31 }, (_, n) => answer(201 + n, 2027, `伸展尺寸 ${n}`)),
+      ]);
+
+    const first = await api.rules({});
+    expect(first.seasons.map((season) => season.season)).toEqual([2027, 2026]);
+    expect(first.items).toHaveLength(30);
+    expect(first.items[0]).toEqual({
+      ...answer(231, 2027, "伸展尺寸 30"),
+      updatedAt: at.toISOString(),
+    });
+    expect(first.next).toBe(202);
+    const last = await api.rules({ before: first.next! });
+    expect(last.items.map((item) => item.id)).toEqual([201, 101]);
+    expect(last.next).toBeNull();
+
+    const ids = async (query: Parameters<BbsApi["rules"]>[0]) =>
+      (await api.rules(query)).items.map((item) => item.id);
+    expect(await ids({ season: 2026 })).toEqual([101]);
+    expect(await ids({ q: "100% 星云ega" })).toEqual([101]);
+    expect(await ids({ q: "#31 伸展" })).toEqual([231]);
+    expect(await ids({ q: "伸展", season: 2026 })).toEqual([]);
+    expect((await caught(api.rules({ before: -1 }))).status).toBe(400);
   });
 });
 

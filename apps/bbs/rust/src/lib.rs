@@ -10,6 +10,7 @@ pub mod library;
 pub mod mcp;
 pub mod reader;
 mod resources;
+mod rules;
 pub mod search;
 pub mod session;
 pub mod status;

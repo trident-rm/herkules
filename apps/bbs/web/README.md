@@ -1,6 +1,6 @@
 # BBS web UI
 
-`apps/bbs/web` is the read-only React SPA at `https://bbs.herkules.dev`: feed, ranked search, reader, knowledge base, rules and resources, tags, status and account. It is a static build — `vp -C web build` emits `apps/bbs/dist/client`, and the Hono container serves those files with per-route head injection (`../src/spa/static.ts`, `../src/spa/head.ts`). There is no build-time API base URL: the browser's origin is the app origin.
+`apps/bbs/web` is the read-only React SPA at `https://bbs.herkules.dev`: feed, ranked search, reader, knowledge base, rules and resources, rules Q&A, tags, status and account. It is a static build — `vp -C web build` emits `apps/bbs/dist/client`, and the Hono container serves those files with per-route head injection (`../src/spa/static.ts`, `../src/spa/head.ts`). There is no build-time API base URL: the browser's origin is the app origin.
 
 The [Rust migration](../MIGRATION.md) adds an Askama article reader with a server-rendered sidebar. Richer controls will reuse the React/shadcn widgets from `packages/ui`, mounted into designated roots alongside the Rust-rendered content. This Vite build now also emits `src/ssr.css` and `.vite/manifest.json` for that reader, sharing the existing theme and article CSS. The SPA remains the deployed UI until SSR navigation and interactions are complete.
 

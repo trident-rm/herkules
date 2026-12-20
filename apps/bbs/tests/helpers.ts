@@ -379,6 +379,7 @@ export function fakeLibrary(): Library & { readonly calls: string[] } {
     status: async () => note("status", status),
     resourceCatalog: async () => note("resourceCatalog", { tree: [], syncedAt: null }),
     resourcePage: async () => note("resourcePage", null),
+    ruleAnswers: async () => note("ruleAnswers", { seasons: [], items: [], next: null }),
   };
 }
 

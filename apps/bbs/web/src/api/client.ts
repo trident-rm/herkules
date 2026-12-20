@@ -21,6 +21,7 @@ import type {
 } from "../../../src/api/dto.ts";
 import type { AppType } from "../../../src/api/routes.ts"; // type-only: the whole contract
 import type { ResourceCatalog, ResourcePage } from "../../../src/library/resources.ts";
+import type { RuleAnswers, RuleQuery } from "../../../src/library/rules.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -56,6 +57,7 @@ export interface BbsApi {
   status(): Promise<LibraryStatusDTO>;
   resourceCatalog(): Promise<ResourceCatalog>;
   resourcePage(id: string): Promise<ResourcePage | null>;
+  rules(query: RuleQuery): Promise<RuleAnswers>;
   /** `{ viewer: null }` for nobody — never a 401. */
   viewer(): Promise<{ viewer: ViewerDTO | null }>;
 }
@@ -106,6 +108,12 @@ export function createApi(options: ApiOptions): BbsApi {
     resourceCatalog: async () => ok<ResourceCatalog>(await client.api.resources.$get()),
     resourcePage: async (id) =>
       okOrNull<ResourcePage>(await client.api.resources[":id"].$get({ param: { id } })),
+    rules: async ({ q, season, before }) =>
+      ok<RuleAnswers>(
+        await client.api.rules.$get({
+          query: { q, season: season?.toString(), before: before?.toString() },
+        }),
+      ),
     viewer: async () => ok<{ viewer: ViewerDTO | null }>(await client.api.viewer.$get()),
   };
 }

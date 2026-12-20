@@ -43,6 +43,14 @@ export const entityListQuery = z.object({
   limit: limit(500, 200),
 });
 
+const positiveInt = z.coerce.number().int().min(1);
+
+export const ruleQuery = z.object({
+  season: positiveInt.max(2_147_483_647).optional(),
+  q: z.string().trim().max(200).optional(),
+  before: positiveInt.optional(),
+});
+
 export const contentQuery = z.object({
   format: z.enum(["text", "markdown", "html"]).default("text"),
 });

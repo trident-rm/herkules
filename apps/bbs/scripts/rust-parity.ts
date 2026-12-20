@@ -16,6 +16,7 @@ import postgres from "postgres";
 import { ID, FEED_ORDER, seedLibrary } from "../tests/seed.ts";
 import { buildDocument } from "../src/import/derive.ts";
 import { withRustReads } from "../src/library/rust.ts";
+import { ruleAnswers, ruleSeasons } from "../src/db/schema.ts";
 import type {
   ArticleListQuery,
   SearchPage,
@@ -82,6 +83,56 @@ try {
   const rust = withRustReads(fixture.library, { origin });
   let checks = await nativeParity(databaseUrl.href, fixture.library, fixture.db, root);
   checks += await issuerParity(databaseUrl.href, root);
+  const ruleAt = new Date("2026-12-17T09:34:20.000Z");
+  await fixture.db.insert(ruleSeasons).values(
+    [2026, 2027].map((season) => ({
+      season,
+      url: `https://qingflow.com/appView/${season}/shareView/${season}`,
+      syncedAt: ruleAt,
+    })),
+  );
+  await fixture.db.insert(ruleAnswers).values(
+    Array.from({ length: 62 }, (_, n) => ({
+      id: 800_000_000 + n,
+      season: n < 31 ? 2026 : 2027,
+      number: (n % 31) + 1,
+      competition: "超级对抗赛 University Championship",
+      manual: "规则手册 Rules Manual",
+      school: "复旦大学",
+      team: "星云EGA",
+      question: `伸展尺寸 ${n}% a_b`,
+      answer: n ? "允许。" : "",
+      questionFiles: [{ name: "图一.png", url: "https://qingflow.com/a.png" }],
+      answerFiles: [],
+      updatedAt: ruleAt,
+    })),
+  );
+  for (const query of [
+    {},
+    { season: 2026 },
+    { season: 2025 },
+    { before: 800_000_040 },
+    { q: "ega　#3 伸展" },
+    { q: "5% a_b" },
+    { q: " " },
+    { q: "missing" },
+  ]) {
+    const params = new URLSearchParams(
+      Object.entries(query).map(([key, value]): [string, string] => [key, String(value)]),
+    );
+    const response = await fetch(`${origin}/api/rules?${params}`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      await response.json(),
+      await fixture.library.ruleAnswers(query),
+      `rules ${params}`,
+    );
+    checks++;
+  }
+  for (const params of ["season=0", "season=x", "before=-1", `q=${"a".repeat(201)}`]) {
+    assert.equal((await fetch(`${origin}/api/rules?${params}`)).status, 400, params);
+    checks++;
+  }
   const feedQueries: ArticleListQuery[] = [
     { limit: 1 },
     { limit: 2 },

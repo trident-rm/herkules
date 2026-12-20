@@ -140,6 +140,9 @@ async fn browser(State(state): State<WebState>, request: Request) -> Response {
     if matches!(path.as_str(), "/resources" | "/resources/") {
         body = resource_document(&state, "/resources", "规则与资料");
     }
+    if matches!(path.as_str(), "/rules" | "/rules/") {
+        body = resource_document(&state, "/rules", "规则答疑");
+    }
     if let Some(id) = path
         .strip_prefix("/resources/")
         .filter(|tail| !tail.is_empty())

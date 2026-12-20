@@ -168,17 +168,18 @@ impl State {
 }
 #[derive(Clone)]
 pub struct Guard {
+    source: &'static str,
     state: Arc<Mutex<State>>,
     pool: PgPool,
     policy: Policy,
 }
 impl Guard {
-    pub async fn load(pool: PgPool, policy: Policy) -> Result<Self> {
-        let blob: Option<serde_json::Value> = sqlx::query_scalar(
-            "SELECT state_json FROM source_guard_state WHERE source_id='robomaster'",
-        )
-        .fetch_optional(&pool)
-        .await?;
+    pub async fn load(pool: PgPool, source: &'static str, policy: Policy) -> Result<Self> {
+        let blob: Option<serde_json::Value> =
+            sqlx::query_scalar("SELECT state_json FROM source_guard_state WHERE source_id=$1")
+                .bind(source)
+                .fetch_optional(&pool)
+                .await?;
         let state = blob
             .and_then(|b| match serde_json::from_value(b) {
                 Ok(s) => Some(s),
@@ -189,13 +190,14 @@ impl Guard {
             })
             .unwrap_or_else(|| State::new(Utc::now().timestamp_millis()));
         Ok(Self {
+            source,
             state: Arc::new(Mutex::new(state)),
             pool,
             policy,
         })
     }
     async fn persist(&self, s: &State) -> Result<()> {
-        sqlx::query("INSERT INTO source_guard_state (source_id,state_json,updated_at) VALUES ('robomaster',$1,$2) ON CONFLICT (source_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at").bind(serde_json::to_value(s)?).bind(Utc::now()).execute(&self.pool).await?;
+        sqlx::query("INSERT INTO source_guard_state (source_id,state_json,updated_at) VALUES ($1,$2,$3) ON CONFLICT (source_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at").bind(self.source).bind(serde_json::to_value(s)?).bind(Utc::now()).execute(&self.pool).await?;
         Ok(())
     }
     pub async fn refusal(&self, priority: Priority) -> Option<Refusal> {
@@ -260,6 +262,7 @@ impl Guard {
 #[cfg(test)]
 pub(super) fn test_guard() -> Guard {
     Guard {
+        source: "test",
         state: Arc::new(Mutex::new(State::new(0))),
         pool: sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://test@localhost/test")

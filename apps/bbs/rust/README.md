@@ -209,13 +209,14 @@ can fill a missing introduction without changing position or pinning.
 
 The daemon also runs the [daily rules and resources mirror](../README.md#rules-and-resources-mirror).
 `work --resources-once` runs just that mirror using the same database and worker lock.
+It also runs the [rules Q&A mirror](../README.md#rules-qa-mirror); `work --rules-once` runs that one alone.
 
 All requests use the existing fixed source policy: two-second spacing plus up to
 one-second jitter, 20/minute, 2,000/UTC day, a 200-request background reserve, and
 persisted escalating cooldowns. The worker reads and writes the existing
 `source_guard_state` JSON keys. It charges requests durably before sending them;
-waits above 30 seconds become throttled work. Only the public RoboMaster forum
-origin is supported, redirects are refused, response bodies are capped at 5 MiB,
+waits above 30 seconds become throttled work. Each client is bound to one origin,
+the RoboMaster forum or Qingflow, and each origin has its own guard row. Redirects are refused, response bodies are capped at 5 MiB,
 and requests have a 15-second timeout. Gzip decoding retains the 5 MiB cap on
 decoded content. HTTP client retries and environment proxies are disabled for
 source requests. No source login or AI generation is added.

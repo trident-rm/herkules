@@ -40,6 +40,12 @@ export const kbSearch = z.object({
 });
 export type KbSearch = z.output<typeof kbSearch>;
 
+export const rulesSearch = z.object({
+  q: z.optional(z.string().check(z.trim(), z.maxLength(200))),
+  season: z.optional(z.int().check(z.positive())),
+});
+export type RulesSearch = z.output<typeof rulesSearch>;
+
 export const accountSearch = z.object({ login_error: str(64) });
 export type AccountSearch = z.output<typeof accountSearch>;
 
