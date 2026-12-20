@@ -101,9 +101,11 @@ ENTRYPOINT ["node", "dist/main.mjs"]
 # Rust-only web process. The existing bbs image remains the jobs/migration image
 # and compatible rollback target. Vite/Node are build-time dependencies only.
 FROM alpine:3.23 AS bbs-web
-RUN apk add --no-cache ca-certificates && addgroup -g 1000 bbs && adduser -D -u 1000 -G bbs bbs
+RUN apk add --no-cache ca-certificates && addgroup -g 1000 bbs && adduser -D -u 1000 -G bbs bbs \
+ && install -d -o bbs -g bbs /data/images
 WORKDIR /app
-ENV WEB_DIR=/app/dist/client BBS_RUST_LISTEN=0.0.0.0:3003
+# The worker fills IMAGE_DIR and the web process reads it: mount one volume into both.
+ENV WEB_DIR=/app/dist/client BBS_RUST_LISTEN=0.0.0.0:3003 IMAGE_DIR=/data/images
 COPY --from=bbs-binary /herkules-bbs /usr/local/bin/herkules-bbs
 COPY --from=bbs-build --chown=bbs:bbs /app/apps/bbs/dist/client /app/dist/client
 USER bbs

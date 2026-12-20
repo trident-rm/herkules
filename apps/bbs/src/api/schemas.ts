@@ -54,5 +54,11 @@ export const contentQuery = z.object({
 /** An archive ULID, or the forum's own post number. */
 export const articleIdParam = z.string().regex(/^(?:[0-9A-HJKMNP-TV-Z]{26}|[1-9]\d{0,18})$/i);
 
+/** Our two stored sizes of an article image. */
+export const imageParam = z.object({
+  id: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/i),
+  file: z.enum(["480.webp", "1600.webp"]),
+});
+
 /** `/kb/entities/:name` accepts a display name or a key; `entityKey()` normalises either. */
 export const entityNameParam = z.string().min(1).max(200);

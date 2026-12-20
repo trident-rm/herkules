@@ -22,7 +22,7 @@ export function Prose({
   onImage,
 }: {
   html: string;
-  onImage: (src: string, alt: string) => void;
+  onImage: (src: string, alt: string, original?: string) => void;
 }) {
   const router = useRouter();
   const onClick = useCallback(
@@ -35,9 +35,10 @@ export function Prose({
       if (img) {
         const wrapper = img.closest("a");
         // A picture linking somewhere else is a link first, a picture second.
-        if (!wrapper || wrapper.href === img.currentSrc || IMAGE_URL.test(wrapper.href)) {
+        const { original } = img.dataset;
+        if (!wrapper || wrapper.href === original || IMAGE_URL.test(wrapper.href)) {
           event.preventDefault();
-          onImage(img.currentSrc || img.src, img.alt || img.title || "");
+          onImage(img.currentSrc || img.src, img.alt || img.title || "", original);
           return;
         }
       }

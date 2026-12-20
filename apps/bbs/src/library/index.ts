@@ -33,6 +33,7 @@ import {
   getArticleAi,
   getArticleByNumber,
   getArticleIndex,
+  getImageUrl,
   getContent,
   getHead,
   listArticles,
@@ -84,6 +85,8 @@ export interface Library {
   articleByNumber(number: string): Promise<ArticleId | null>;
   /** Everything the reader page needs, HTML included; null for a missing or non-fetched id. 1 query (rm-wenku: 6 + a render). */
   article(id: ArticleId): Promise<Article | null>;
+  /** The forum's URL of one image of a fetched article, by `article_images` id. 1 query. */
+  imageUrl(id: string): Promise<string | null>;
   /** The raw body in one of three renderings; `markdown` on an HTML source yields `text`. 1 query. */
   content(id: ArticleId, format: ContentFormat): Promise<ArticleContent | null>;
   /** Overview + KB entry + captions in one object; `status: "pending"` when there is no AI row; null when the article is missing. 1 query. */
@@ -121,6 +124,7 @@ export function createLibrary(deps: LibraryDeps): Library {
     articleIndex: () => getArticleIndex(deps),
     articleByNumber: (number) => getArticleByNumber(deps, number),
     article: (id) => getArticle(deps, id),
+    imageUrl: (id) => getImageUrl(deps, id),
     content: (id, format) => getContent(deps, id, format),
     ai: (id) => getArticleAi(deps, id),
     head: (id) => getHead(deps, id),

@@ -50,8 +50,15 @@ function Reader({ id, article }: { id: string; article: ArticleDTO }) {
 
   const headings = reading ? prose.headings : NO_HEADINGS;
   const activeId = useActiveHeading(headings);
-  const [image, setImage] = useState<{ src: string; alt: string } | null>(null);
-  const onImage = useCallback((src: string, alt: string) => setImage({ src, alt }), []);
+  const [image, setImage] = useState<{
+    src: string;
+    alt: string;
+    original?: string | undefined;
+  } | null>(null);
+  const onImage = useCallback(
+    (src: string, alt: string, original?: string) => setImage({ src, alt, original }),
+    [],
+  );
 
   return (
     <div className="screen grid grid-cols-1 items-start gap-x-12 gap-y-8 [--measure:1160px] xl:grid-cols-[minmax(0,760px)_minmax(0,280px)]">
@@ -107,7 +114,12 @@ function Reader({ id, article }: { id: string; article: ArticleDTO }) {
         ) : (
           ai === null && <p className="text-muted-foreground">这篇文章还没有 AI 概览。</p>
         )}
-        <Lightbox src={image?.src ?? null} alt={image?.alt ?? ""} onClose={() => setImage(null)} />
+        <Lightbox
+          src={image?.src ?? null}
+          alt={image?.alt ?? ""}
+          original={image?.original}
+          onClose={() => setImage(null)}
+        />
       </article>
 
       <aside className="grid min-w-0 grid-cols-1 gap-7 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto xl:[scrollbar-width:thin]">

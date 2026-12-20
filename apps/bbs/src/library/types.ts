@@ -40,6 +40,8 @@ export interface ArticleIndexEntry {
   readonly at: string;
   readonly tags: readonly string[];
   readonly summary: string | null;
+  /** The first image's id, for `/api/images/{id}/480.webp`. */
+  readonly cover: string | null;
 }
 
 /** rm-wenku's `entity_key()`: keep `\p{L}\p{N}`, lower-case. Total, never fails. */
@@ -115,6 +117,8 @@ export interface ArticleSummary {
   readonly bodyChars: number;
   readonly linkCount: number;
   readonly imageCount: number;
+  /** The first image's id. */
+  readonly cover: string | null;
   /** `overview_json ->> 'tldr'` of a ready AI row, in the same SELECT — on the LIST, so MCP `list_articles` has no N+1. */
   readonly tldr: string | null;
 }
@@ -132,7 +136,9 @@ export interface ArticleLink {
 }
 
 export interface ArticleImage {
-  /** Hot-linked forum CDN URL; rendered with `referrerpolicy=no-referrer`. */
+  /** Our copies are `/api/images/{id}/480.webp` and `/1600.webp`. */
+  readonly id: string;
+  /** The original on the forum's CDN. */
   readonly url: string;
   /** `NULLIF(alt, '')` else the AI caption — the consumer cannot tell them apart, as before (ground-A #4). */
   readonly alt: string | null;

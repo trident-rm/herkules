@@ -61,6 +61,8 @@ export const SUMMARY_COLUMNS: SQL = sql`
      FROM ${articleTags} WHERE ${articleTags.articleId} = ${articles.id}) AS tags,
   (SELECT count(*)::int FROM ${articleLinks} WHERE ${articleLinks.articleId} = ${articles.id}) AS link_count,
   (SELECT count(*)::int FROM ${articleImages} WHERE ${articleImages.articleId} = ${articles.id}) AS image_count,
+  (SELECT ${articleImages.id} FROM ${articleImages} WHERE ${articleImages.articleId} = ${articles.id}
+     ORDER BY ${articleImages.position} LIMIT 1) AS cover,
   ${articleAi.overviewJson} ->> 'tldr' AS tldr`;
 
 export function tagFilter(tag: string): SQL {
@@ -97,6 +99,7 @@ export function summaryOf(r: Row): ArticleSummary {
     bodyChars: num(r.body_chars),
     linkCount: num(r.link_count),
     imageCount: num(r.image_count),
+    cover: str(r.cover),
     tldr: str(r.tldr),
   };
 }
@@ -153,6 +156,16 @@ export async function getArticleByNumber(
   return row ? (row.id as ArticleId) : null;
 }
 
+/** The forum's URL of one image of a fetched article. */
+export async function getImageUrl(deps: LibraryDeps, id: string): Promise<string | null> {
+  const [row] = await deps.db
+    .select({ url: articleImages.url })
+    .from(articleImages)
+    .innerJoin(articles, eq(articles.id, articleImages.articleId))
+    .where(and(eq(articleImages.id, id), FETCHED));
+  return row?.url ?? null;
+}
+
 /** Every fetched article in feed order. */
 export async function getArticleIndex(deps: LibraryDeps): Promise<ArticleIndexEntry[]> {
   const rows = rowsOf(
@@ -173,6 +186,7 @@ export async function getArticleIndex(deps: LibraryDeps): Promise<ArticleIndexEn
       at: date(row.feed_at)!.toISOString(),
       tags: article.tags,
       summary: summary && truncateChars(summary.replace(/\s+/g, " ").trim(), INDEX_SUMMARY_CHARS),
+      cover: article.cover,
     };
   });
 }
@@ -262,7 +276,7 @@ export async function getArticle(deps: LibraryDeps, id: ArticleId): Promise<Arti
          FROM article_links l LEFT JOIN articles tgt ON tgt.id = l.target_article_id
          WHERE l.article_id = ${articles.id}) AS links,
         (SELECT coalesce(jsonb_agg(jsonb_build_object(
-            'url', im.url, 'alt', coalesce(nullif(im.alt, ''), im.caption), 'position', im.position)
+            'id', im.id, 'url', im.url, 'alt', coalesce(nullif(im.alt, ''), im.caption), 'position', im.position)
             ORDER BY im.position), '[]'::jsonb)
          FROM article_images im WHERE im.article_id = ${articles.id}) AS images
       FROM ${articles} ${AI_JOIN}
@@ -298,7 +312,7 @@ function linkOf(v: unknown): ArticleLink {
 
 function imageOf(v: unknown): ArticleImage {
   const r = (v ?? {}) as Row;
-  return { url: str(r.url) ?? "", alt: str(r.alt), position: num(r.position) };
+  return { id: str(r.id) ?? "", url: str(r.url) ?? "", alt: str(r.alt), position: num(r.position) };
 }
 
 /**

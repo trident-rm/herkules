@@ -142,6 +142,15 @@ export function createApi(deps: ApiDeps) {
         const ai = id && (await lib.ai(id));
         return ai ? c.json(ai) : c.json(notFound, 404);
       })
+      // Rust serves its stored copy. This server keeps none, so it always redirects.
+      .get("/images/:id/:file", async (c) => {
+        const image = s.imageParam.safeParse(c.req.param());
+        const { id, file } = image.data ?? {};
+        const url = id && (await lib.imageUrl(id.toUpperCase()));
+        if (!url || !file) return c.json(notFound, 404);
+        c.header("cache-control", "no-store");
+        return c.redirect(resizedImage(url, Number.parseInt(file)));
+      })
       .get("/tags", async (c) => c.json(await lib.tags()))
       .get("/resources", async (c) => c.json(await lib.resourceCatalog()))
       .get("/resources/:id", param(resourceParam), async (c) => {
@@ -179,6 +188,21 @@ export function createApi(deps: ApiDeps) {
         c.json(await viewerOf(c.var.principal, deps.userInfo)),
       )
   );
+}
+
+/** The forum's own storage, which resizes on request. `rust/src/images.rs` keeps the same list. */
+const RESIZING_HOSTS = [
+  "hz-rm-bbs-web-prod.oss-cn-hangzhou.aliyuncs.com",
+  "bbs-web-static.robomaster.com",
+  "test-bbs-web-static.robomaster.com",
+];
+
+function resizedImage(original: string, width: number): string {
+  const url = URL.parse(original);
+  if (!url || !RESIZING_HOSTS.includes(url.host)) return original;
+  const process = `x-oss-process=image/resize,w_${width}/format,webp`;
+  url.search = url.search ? `${url.search}&${process}` : process;
+  return url.href;
 }
 
 /** What `hc<AppType>` is instantiated with in the SPA. Exported as a type only. */

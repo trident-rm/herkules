@@ -44,6 +44,12 @@ export const ID = {
   PENDING: ulid("0N"),
 } as const;
 
+/** Article A's images. Only the second one's host resizes. */
+export const IMAGE = {
+  first: "01J0000000000000000000MG01",
+  second: "01J0000000000000000000MG02",
+} as const;
+
 /** Feed order of the fetched articles (newest first; C before D by listing position). */
 export const FEED_ORDER: readonly ArticleId[] = [
   ID.A,
@@ -393,7 +399,7 @@ export async function seedLibrary(databaseUrl = "pglite://memory"): Promise<Seed
   ]);
   await db.insert(articleImages).values([
     {
-      id: "i1",
+      id: IMAGE.first,
       articleId: ID.A,
       url: "https://cdn.example/a1.png",
       alt: "",
@@ -401,9 +407,9 @@ export async function seedLibrary(databaseUrl = "pglite://memory"): Promise<Seed
       caption: "PCB 实物",
     },
     {
-      id: "i2",
+      id: IMAGE.second,
       articleId: ID.A,
-      url: "https://cdn.example/a2.png",
+      url: "https://bbs-web-static.robomaster.com/a2.png?v=1",
       alt: "原理图",
       position: 1,
       caption: null,

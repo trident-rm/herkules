@@ -7,6 +7,8 @@ pub struct Config {
     pub app_origin: String,
     pub max_connections: u32,
     pub web_dir: Option<PathBuf>,
+    /// Where the crawler stores resized images. Unset, every image request redirects.
+    pub image_dir: Option<PathBuf>,
     pub auth: Option<crate::session::AuthConfig>,
 }
 
@@ -34,6 +36,7 @@ impl Config {
             return Err("BBS_RUST_DB_CONNECTIONS must be from 1 to 10".into());
         }
         let web_dir = env::var("WEB_DIR").ok().map(PathBuf::from);
+        let image_dir = env::var_os("IMAGE_DIR").map(PathBuf::from);
         let auth = match env::var("PUBLIC_ORIGIN") {
             Ok(raw) => {
                 let public_origin = origin(&raw)?;
@@ -84,6 +87,7 @@ impl Config {
             app_origin,
             max_connections,
             web_dir,
+            image_dir,
             auth,
         })
     }

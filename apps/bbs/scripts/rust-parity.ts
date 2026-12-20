@@ -3,7 +3,8 @@
  * This script creates, seeds and drops its own randomly named database.
  */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { Hono } from "hono";
 import type { ViewerEnv } from "@herkules/oauth-client/hono";
 import { loadHeadTemplate } from "../src/spa/head.ts";
@@ -12,11 +13,11 @@ import { nativeParity } from "./rust-native-parity.ts";
 import { issuerParity } from "./rust-issuer-parity.ts";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import postgres from "postgres";
-import { ID, FEED_ORDER, seedLibrary } from "../tests/seed.ts";
+import { ID, IMAGE, FEED_ORDER, seedLibrary } from "../tests/seed.ts";
 import { buildDocument } from "../src/import/derive.ts";
 import { withRustReads } from "../src/library/rust.ts";
 import { ruleAnswers, ruleSeasons } from "../src/db/schema.ts";
@@ -44,6 +45,7 @@ databaseUrl.pathname = `/${databaseName}`;
 let fixture: Awaited<ReturnType<typeof seedLibrary>> | undefined;
 let child: ReturnType<typeof spawn> | undefined;
 let created = false;
+const imageDir = await mkdtemp(join(tmpdir(), "bbs-images-"));
 try {
   await admin.unsafe(`CREATE DATABASE "${databaseName}"`);
   created = true;
@@ -55,6 +57,7 @@ try {
       APP_ORIGIN: "https://bbs.example",
       BBS_RUST_LISTEN: "127.0.0.1:0",
       WEB_DIR: resolve(root, "apps/bbs/dist/client"),
+      IMAGE_DIR: imageDir,
       RUST_LOG: "info",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -123,6 +126,31 @@ try {
     assert.deepEqual(await response.json(), json(expected), path);
     checks++;
   }
+  const image = (id: string, width: number) =>
+    fetch(`${origin}/api/images/${id}/${width}.webp`, { redirect: "manual" });
+  const originals = [
+    "https://cdn.example/a1.png",
+    "https://bbs-web-static.robomaster.com/a2.png?v=1",
+  ] as const;
+  for (const [id, location] of [
+    [IMAGE.first, originals[0]],
+    [IMAGE.second, `${originals[1]}&x-oss-process=image/resize,w_480/format,webp`],
+  ] as const) {
+    const response = await image(id, 480);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), location);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    checks++;
+  }
+  await writeFile(join(imageDir, `${IMAGE.second}-480.webp`), "stored");
+  await writeFile(join(imageDir, `${IMAGE.second}-1600.webp`), "");
+  const stored = await image(IMAGE.second, 480);
+  assert.equal(await stored.text(), "stored");
+  assert.equal(stored.headers.get("content-type"), "image/webp");
+  assert.equal(stored.headers.get("cache-control"), "public, max-age=31536000, immutable");
+  assert.equal((await image(IMAGE.second, 1600)).headers.get("location"), originals[1]);
+  assert.equal((await image("01J0000000000000000000MG03", 480)).status, 404);
+  checks += 3;
   assert.equal((await fetch(`${origin}/api/rules/2027/99`)).status, 404);
   checks++;
   for (const path of ["/api/rules/0", "/api/rules/x", "/api/rules/2027/0"]) {
@@ -604,6 +632,7 @@ try {
       clearTimeout(kill);
     }
   } finally {
+    await rm(imageDir, { recursive: true });
     await fixture?.close();
     if (created) await admin.unsafe(`DROP DATABASE "${databaseName}" WITH (FORCE)`);
     await admin.end();

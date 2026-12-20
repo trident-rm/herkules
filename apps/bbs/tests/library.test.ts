@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { Library } from "../src/library/index.ts";
 import { QueryError, articleId, entityKey } from "../src/library/index.ts";
 import type { ArticleId, ArticleSummary, Cursor } from "../src/library/types.ts";
-import { ARTICLES, FEED_ORDER, ID, day, seedLibrary } from "./seed.ts";
+import { ARTICLES, FEED_ORDER, ID, IMAGE, day, seedLibrary } from "./seed.ts";
 
 let seeded: Awaited<ReturnType<typeof seedLibrary>>;
 let lib: Library;
@@ -68,6 +68,7 @@ describe("articles()", () => {
       excerpt: ARTICLES[0]!.intro,
       linkCount: 1,
       imageCount: 2,
+      cover: IMAGE.first,
       tldr: "全国产步兵底盘主控板",
     });
     expect(a.publishedAt).toEqual(day(10));
@@ -128,8 +129,13 @@ describe("article() / content() / ai() / head()", () => {
       },
     ]);
     expect(a.images).toEqual([
-      { url: "https://cdn.example/a1.png", alt: "PCB 实物", position: 0 },
-      { url: "https://cdn.example/a2.png", alt: "原理图", position: 1 },
+      { id: IMAGE.first, url: "https://cdn.example/a1.png", alt: "PCB 实物", position: 0 },
+      {
+        id: IMAGE.second,
+        url: "https://bbs-web-static.robomaster.com/a2.png?v=1",
+        alt: "原理图",
+        position: 1,
+      },
     ]);
     const f = (await lib.article(ID.F))!;
     // Unlabelled in-library link: label from the target's title, articleId set because the target is fetched.

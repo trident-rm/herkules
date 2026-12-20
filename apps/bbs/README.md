@@ -33,6 +33,15 @@ vp run build
 
 The config default is port 3003. The checked-in `.env.example` sets Hono to 3103 so the SPA dev server can own port 3003 and proxy through `web/vite.config.ts`. One image, six commands, dispatched in `src/main.ts`: serve (the default), `migrate`, `work [--once]`, `bot`, `rederive`, and `import`, the deprecated cutover tool and dev loader. Deployment, worker startup, bot setup, import, cutover, and backup commands live in [`../../tools/deploy/README.md`](https://github.com/trident-rm/herkules-infra/blob/main/tools/deploy/README.md).
 
+## Article images
+
+The crawler stores every article image at 480px and 1600px as WebP in `IMAGE_DIR`, newest articles
+first, at no more than 45 requests a minute. The forum's storage does the resizing. About 4,400 images
+take an estimated 0.5 GB. `GET /api/images/{image id}/{480|1600}.webp` serves the stored file, and
+redirects to the forum's copy while there is none: before the first fill, on the 2% of images hosted
+elsewhere, and for images the forum will not resize. An empty file marks the last kind; delete it to
+try again. Originals are not stored. The Node server has no store and always redirects.
+
 ## Exporting the public archive
 
 [`scripts/export.mjs`](scripts/export.mjs) is a standalone Node 22+ script. It uses only Node built-ins and the anonymous REST API, so it can be copied out of this repository and needs no BBS database, `.env` file, package install, or authentication. It writes one JSON file per article, including its AI record and local image mapping, plus `manifest.json`, `tags.json`, `status.json`, and deduplicated image files. The default source is `https://bbs.herkules.dev`.

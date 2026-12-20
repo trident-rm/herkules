@@ -17,6 +17,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     feed::{FeedError, FeedQuery},
+    images,
     kb::{EntityQuery, KbQuery, entity_key},
     library::{ContentFormat, Library, article_id},
     resources, rules,
@@ -29,6 +30,7 @@ pub struct AppState {
     pub app_origin: String,
     pub auth: Option<Arc<crate::session::Auth>>,
     pub refresh_pool: Option<sqlx::PgPool>,
+    pub image_dir: Option<Arc<std::path::Path>>,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -58,7 +60,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/articles/{id}/ai", get(ai))
         .route("/api/tags", get(tags))
         .fallback(|| async { error(StatusCode::NOT_FOUND, "not_found", "no such route") })
-        .layer(middleware::from_fn_with_state(state.clone(), api_auth));
+        .layer(middleware::from_fn_with_state(state.clone(), api_auth))
+        // Outside the API's session check: these are public, immutable files.
+        .route("/api/images/{id}/{file}", get(image));
     if let Some(auth) = &state.auth {
         use rmcp::transport::streamable_http_server::{
             StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
@@ -401,6 +405,50 @@ async fn rule_answer(
     Ok(Json(answer.ok_or(ApiError::Missing)?))
 }
 
+/// A stored image, or a redirect to the forum's copy while we do not have one.
+async fn image(
+    State(state): State<AppState>,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> Result<Response, ApiError> {
+    let Path((id, file)) = path.map_err(|_| ApiError::Missing)?;
+    let (Some(id), Some(width)) = (article_id(&id), images::width(&file)) else {
+        return Err(ApiError::Missing);
+    };
+    // An empty file records an image the forum would not resize.
+    let mut refused = false;
+    if let Some(dir) = &state.image_dir
+        && let Ok(bytes) = tokio::fs::read(images::file(dir, &id, width)).await
+    {
+        if !bytes.is_empty() {
+            let headers = [
+                (header::CONTENT_TYPE, "image/webp"),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ];
+            return Ok((headers, bytes).into_response());
+        }
+        refused = true;
+    }
+    let original = state
+        .library
+        .image_url(&id)
+        .await?
+        .ok_or(ApiError::Missing)?;
+    let url = match images::resized(&original, width) {
+        Some(url) if !refused => url.into(),
+        _ => original,
+    };
+    let location = header::HeaderValue::try_from(url).map_err(|_| ApiError::Missing)?;
+    let headers = [
+        (header::LOCATION, location),
+        (
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("no-store"),
+        ),
+    ];
+    Ok((StatusCode::FOUND, headers).into_response())
+}
+
 async fn article_index(State(state): State<AppState>) -> Result<Response, ApiError> {
     Ok(Json(json!({ "items": state.library.article_index().await? })).into_response())
 }
@@ -599,6 +647,7 @@ mod tests {
             app_origin: "https://bbs.example".into(),
             auth: None,
             refresh_pool: None,
+            image_dir: None,
         });
         for (path, status) in [
             ("/api/articles/not-an-id", 400),
@@ -621,6 +670,8 @@ mod tests {
             ("/api/rules/x", 400),
             ("/api/rules/0", 400),
             ("/api/rules/2027/0", 400),
+            ("/api/images/01J0000000000000000000MG01/481.webp", 404),
+            ("/api/images/..%2Fsecret/480.webp", 404),
             ("/api/me", 503),
             ("/mcp", 404),
         ] {

@@ -29,6 +29,7 @@ const summary: ArticleSummary = {
   bodyChars: 1234,
   linkCount: 2,
   imageCount: 1,
+  cover: null,
   tldr: "一句话",
 };
 

@@ -121,6 +121,9 @@ export const FAKE = {
   otherId: "01J0000000000000000000000B" as ArticleId,
   /** A ULID that the fake library does not know. */
   unknownId: "01J0000000000000000000000Z" as ArticleId,
+  /** An image on a host that resizes. */
+  image: "01J0000000000000000000MG02",
+  imageUrl: "https://bbs-web-static.robomaster.com/a2.png?v=1",
   /** `id`'s forum post number. */
   number: "1",
   entityKey: "hpm5361" as EntityKey,
@@ -146,6 +149,7 @@ const summary: ArticleSummary = {
   bodyChars: 1234,
   linkCount: 1,
   imageCount: 1,
+  cover: FAKE.image,
   tldr: "一句话总结",
 };
 
@@ -216,7 +220,7 @@ const article: Article = {
       position: 0,
     },
   ],
-  images: [{ url: "https://cdn.example/1.png", alt: "封面", position: 0 }],
+  images: [{ id: FAKE.image, url: "https://cdn.example/1.png", alt: "封面", position: 0 }],
 };
 
 const ai: ArticleAi = {
@@ -385,6 +389,7 @@ export function fakeLibrary(): Library & { readonly calls: string[] } {
     resourceCatalog: async () =>
       note("resourceCatalog", { tree: [], syncedAt: null, updatedAt: {} }),
     resourcePage: async () => note("resourcePage", null),
+    imageUrl: async (id) => note("imageUrl", id === FAKE.image ? FAKE.imageUrl : null),
     articleIndex: async () => note("articleIndex", []),
     articleByNumber: async (number) =>
       note("articleByNumber", number === FAKE.number ? FAKE.id : null),
