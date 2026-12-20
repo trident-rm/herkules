@@ -5,9 +5,11 @@
  */
 import { Button } from "@herkules/ui/components/button";
 import { cn } from "@herkules/ui/lib/utils";
-import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Link, Outlet, useRouteContext, useRouterState } from "@tanstack/react-router";
 import {
   BookMarked,
+  Bookmark,
   FileText,
   House,
   Library,
@@ -24,7 +26,7 @@ import { SectionTree } from "./SectionTree.tsx";
 import { ThemeToggle } from "./ThemeToggle.tsx";
 
 const NAV: {
-  to: "/" | "/article" | "/wiki/20204847" | "/rules" | "/kb";
+  to: "/" | "/article" | "/wiki/20204847" | "/rules" | "/kb" | "/bookmarks";
   label: string;
   icon: LucideIcon;
 }[] = [
@@ -34,11 +36,14 @@ const NAV: {
   { to: "/rules", label: "规则答疑", icon: MessagesSquare },
   { to: "/kb", label: "知识库", icon: Library },
 ];
+const OWN: typeof NAV = [{ to: "/bookmarks", label: "我的收藏", icon: Bookmark }];
 
 export function App() {
   const [open, setOpen] = useState(false);
   const { pathname, href } = useRouterState({ select: (s) => s.location });
   useEffect(() => setOpen(false), [href]);
+  const { q } = useRouteContext({ from: "__root__" });
+  const { data } = useQuery(q.viewer());
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
@@ -59,7 +64,7 @@ export function App() {
         </Link>
         <nav className="px-2" aria-label="站点导航">
           <ul className="m-0 grid list-none gap-0.5 p-0">
-            {NAV.map(({ to, label, icon: Icon }) => (
+            {[...NAV, ...(data?.viewer ? OWN : [])].map(({ to, label, icon: Icon }) => (
               <li key={to}>
                 <Link
                   to={to}

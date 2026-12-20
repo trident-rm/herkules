@@ -37,6 +37,7 @@ import { runImportCli } from "./import/cli.ts";
 import { createLibrary } from "./library/index.ts";
 import { withRustReads } from "./library/rust.ts";
 import { createSpaHandler } from "./spa/static.ts";
+import { createBookmarks } from "./bookmarks.ts";
 import { createTokens } from "./tokens.ts";
 import { createUserInfo } from "@herkules/auth-middleware/userinfo";
 
@@ -123,6 +124,7 @@ export async function createService(deps: ServiceDeps = {}) {
     oauth,
     auth: api,
     tokens,
+    bookmarks: createBookmarks(db),
     mcp,
     userInfo,
     spa,

@@ -7,3 +7,5 @@ Disallow: /login
 Disallow: /callback
 Disallow: /logout
 Disallow: /account
+Disallow: /bookmarks
+Disallow: /u/

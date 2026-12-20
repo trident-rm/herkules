@@ -16,6 +16,9 @@ import { AboutPage } from "./about/AboutPage.tsx";
 import { AccountPage } from "./account/AccountPage.tsx";
 import type { BbsApi } from "./api/client.ts";
 import type { Queries } from "./api/queries.ts";
+import { BookmarksPage } from "./bookmarks/BookmarksPage.tsx";
+import { seasonsOf, type Target } from "./bookmarks/model.ts";
+import { ProfilePage } from "./bookmarks/ProfilePage.tsx";
 import { ArticlesPage } from "./articles/ArticlesPage.tsx";
 import { HomePage } from "./home/HomePage.tsx";
 import { EntityPage } from "./kb/EntityPage.tsx";
@@ -33,6 +36,7 @@ import {
   accountSearch,
   articleFilter,
   articleTab,
+  groupSearch,
   kbSearch,
   rankedSearch,
   rulesSearch,
@@ -233,6 +237,43 @@ export const accountRoute = createRoute({
   component: AccountPage,
 });
 
+/** Titles come from the same lists the other pages use. */
+const loadTitles = ({ queryClient, q }: RouterContext, items: readonly Target[]) =>
+  Promise.all([
+    queryClient.ensureQueryData(q.articleIndex()),
+    queryClient.ensureQueryData(q.resourceCatalog()),
+    ...seasonsOf(items).map((season) => queryClient.ensureQueryData(q.ruleSeason(season))),
+  ]);
+
+export const bookmarksRoute = createRoute({
+  getParentRoute: parent,
+  errorComponent,
+  path: "/bookmarks",
+  validateSearch: groupSearch,
+  loader: async ({ context }) => {
+    const { queryClient, q } = context;
+    const { viewer } = await queryClient.ensureQueryData(q.viewer());
+    if (viewer) await loadTitles(context, (await queryClient.ensureQueryData(q.bookmarks())).items);
+  },
+  pendingComponent: FeedSkeleton,
+  component: BookmarksPage,
+});
+
+export const profileRoute = createRoute({
+  getParentRoute: parent,
+  errorComponent,
+  path: "/u/$id",
+  validateSearch: groupSearch,
+  loader: async ({ context, params }) => {
+    const { queryClient, q } = context;
+    const { viewer } = await queryClient.ensureQueryData(q.viewer());
+    const profile = viewer && (await queryClient.ensureQueryData(q.profile(params.id)));
+    if (profile) await loadTitles(context, profile.items);
+  },
+  pendingComponent: FeedSkeleton,
+  component: ProfilePage,
+});
+
 export const routeTree = rootRoute.addChildren([
   homeRoute,
   articlesRoute,
@@ -247,6 +288,8 @@ export const routeTree = rootRoute.addChildren([
   statusRoute,
   aboutRoute,
   accountRoute,
+  bookmarksRoute,
+  profileRoute,
 ]);
 
 export function createAppRouter(context: RouterContext) {

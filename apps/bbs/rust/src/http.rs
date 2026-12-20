@@ -9,7 +9,7 @@ use axum::{
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, patch, post},
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -17,6 +17,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     auth::{Failure, Principal},
+    bookmarks,
     feed::{FeedError, FeedQuery},
     images,
     kb::{EntityQuery, KbQuery, entity_key},
@@ -69,6 +70,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/me", get(me))
         .route("/api/tokens", get(list_tokens).post(create_token))
         .route("/api/tokens/{id}", delete(revoke_token))
+        .route("/api/bookmarks", get(list_bookmarks).put(save_bookmark))
+        .route("/api/bookmarks/groups", post(create_group))
+        .route(
+            "/api/bookmarks/groups/{id}",
+            patch(update_group).delete(delete_group),
+        )
+        .route("/api/profiles/{id}", get(profile))
         .route("/api/article-index", get(article_index))
         .route("/api/articles/{id}/head", get(head))
         .route("/api/kb/entities/{name}/head", get(entity_head))
@@ -195,11 +203,16 @@ async fn api_auth(State(state): State<AppState>, mut request: Request, next: Nex
             .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
         return response;
     }
-    let tokens = path == "/api/tokens" || path.starts_with("/api/tokens/");
-    let members_only = versioned || tokens || path == "/api/me";
+    let personal = ["/api/tokens", "/api/bookmarks", "/api/profiles"]
+        .iter()
+        .any(|root| {
+            path.strip_prefix(root)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        });
+    let members_only = versioned || personal || path == "/api/me";
     let mut outcome = auth.resolve(request.headers(), request.method()).await;
-    if tokens && outcome.explicit {
-        // Only a browser session manages tokens, so no credential can mint another.
+    if personal && outcome.explicit {
+        // Only a browser session gets here, so no credential can mint another.
         outcome.principal = None;
         outcome.failure = Some(Failure::Invalid);
     }
@@ -256,8 +269,18 @@ async fn me(
     }
 }
 #[derive(Deserialize)]
-struct NewToken {
+struct NewName {
     name: String,
+}
+
+/// A name a member typed: 1-80 printable characters once trimmed.
+fn label(text: &str) -> Option<String> {
+    let name = text.trim();
+    (!name.is_empty() && printable(name, 80)).then(|| name.to_owned())
+}
+
+fn printable(text: &str, max: usize) -> bool {
+    text.encode_utf16().count() <= max && !text.chars().any(char::is_control)
 }
 
 async fn list_tokens(
@@ -271,18 +294,13 @@ async fn list_tokens(
 async fn create_token(
     State(state): State<AppState>,
     Extension(p): Extension<Principal>,
-    body: Result<Json<NewToken>, JsonRejection>,
+    body: Result<Json<NewName>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let tokens = state.tokens.ok_or(ApiError::Missing)?;
     let name = body
-        .map_err(|_| ApiError::InvalidToken)?
-        .0
-        .name
-        .trim()
-        .to_owned();
-    if name.is_empty() || name.encode_utf16().count() > 80 || name.chars().any(char::is_control) {
-        return Err(ApiError::InvalidToken);
-    }
+        .ok()
+        .and_then(|Json(body)| label(&body.name))
+        .ok_or(ApiError::InvalidName)?;
     let (token, secret) = tokens
         .create(&p.subject, &name)
         .await?
@@ -306,6 +324,155 @@ async fn revoke_token(
     } else {
         Err(ApiError::Missing)
     }
+}
+
+async fn list_bookmarks(
+    State(state): State<AppState>,
+    Extension(p): Extension<Principal>,
+) -> Result<Json<bookmarks::Bookmarks>, ApiError> {
+    own_bookmarks(&state, &p).await
+}
+
+/// What every write answers with, so the browser never shows a stale copy.
+async fn own_bookmarks(
+    state: &AppState,
+    p: &Principal,
+) -> Result<Json<bookmarks::Bookmarks>, ApiError> {
+    let view = bookmarks::View::Owner;
+    Ok(Json(
+        bookmarks::list(writable(state)?, &p.subject, view).await?,
+    ))
+}
+
+fn writable(state: &AppState) -> Result<&sqlx::PgPool, ApiError> {
+    state.refresh_pool.as_ref().ok_or(ApiError::Missing)
+}
+
+async fn save_bookmark(
+    State(state): State<AppState>,
+    Extension(p): Extension<Principal>,
+    body: Result<Json<bookmarks::Save>, JsonRejection>,
+) -> Result<Json<bookmarks::Bookmarks>, ApiError> {
+    let Json(mut item) = body.map_err(|_| ApiError::InvalidBookmark)?;
+    item.note = item.note.trim().to_owned();
+    let well_formed = match item.target.split_once('/') {
+        Some((a, b)) => resources::valid_id(a) && resources::valid_id(b),
+        None => resources::valid_id(&item.target),
+    };
+    if !well_formed
+        || !printable(&item.note, 500)
+        || item.groups.len() > bookmarks::MAX_GROUPS as usize
+    {
+        return Err(ApiError::InvalidBookmark);
+    }
+    if !item.groups.is_empty() && !held(&state.library, item.kind, &item.target).await? {
+        return Err(ApiError::Missing);
+    }
+    bookmarks::save(writable(&state)?, &p.subject, &item).await?;
+    own_bookmarks(&state, &p).await
+}
+
+/// Whether this site has the document a bookmark would point to.
+async fn held(library: &Library, kind: bookmarks::Kind, target: &str) -> sqlx::Result<bool> {
+    Ok(match kind {
+        bookmarks::Kind::Article => library.article_by_number(target).await?.is_some(),
+        bookmarks::Kind::Document => resources::title(library.pool(), target).await?.is_some(),
+        bookmarks::Kind::Rule => {
+            let Some((season, number)) = target
+                .split_once('/')
+                .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))
+            else {
+                return Ok(false);
+            };
+            rules::answer(library.pool(), season, number)
+                .await?
+                .is_some()
+        }
+    })
+}
+
+async fn create_group(
+    State(state): State<AppState>,
+    Extension(p): Extension<Principal>,
+    body: Result<Json<NewName>, JsonRejection>,
+) -> Result<Json<bookmarks::Bookmarks>, ApiError> {
+    let name = body
+        .ok()
+        .and_then(|Json(body)| label(&body.name))
+        .ok_or(ApiError::InvalidName)?;
+    if !bookmarks::create_group(writable(&state)?, &p.subject, &name).await? {
+        return Err(ApiError::TooManyGroups);
+    }
+    own_bookmarks(&state, &p).await
+}
+
+#[derive(Deserialize)]
+struct GroupChange {
+    name: Option<String>,
+    public: Option<bool>,
+}
+
+async fn update_group(
+    State(state): State<AppState>,
+    Extension(p): Extension<Principal>,
+    path: Result<Path<sqlx::types::Uuid>, PathRejection>,
+    body: Result<Json<GroupChange>, JsonRejection>,
+) -> Result<Json<bookmarks::Bookmarks>, ApiError> {
+    let Json(change) = body.map_err(|_| ApiError::InvalidBookmark)?;
+    let name = match &change.name {
+        Some(name) => Some(label(name).ok_or(ApiError::InvalidBookmark)?),
+        None => None,
+    };
+    let Path(id) = path.map_err(|_| ApiError::Missing)?;
+    let pool = writable(&state)?;
+    match bookmarks::update_group(pool, &p.subject, id, name.as_deref(), change.public).await {
+        Ok(true) => own_bookmarks(&state, &p).await,
+        Ok(false) => Err(ApiError::Missing),
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Err(ApiError::NameTaken),
+        Err(e) => Err(e.into()),
+    }
+}
+
+async fn delete_group(
+    State(state): State<AppState>,
+    Extension(p): Extension<Principal>,
+    path: Result<Path<sqlx::types::Uuid>, PathRejection>,
+) -> Result<Json<bookmarks::Bookmarks>, ApiError> {
+    let Path(id) = path.map_err(|_| ApiError::Missing)?;
+    if !bookmarks::delete_group(writable(&state)?, &p.subject, id).await? {
+        return Err(ApiError::Missing);
+    }
+    own_bookmarks(&state, &p).await
+}
+
+async fn profile(
+    State(state): State<AppState>,
+    Extension(p): Extension<Principal>,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Response, ApiError> {
+    let auth = state.auth.as_ref().ok_or(ApiError::Missing)?;
+    let Path(id) = path.map_err(|_| ApiError::Missing)?;
+    if id.len() > 64
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(ApiError::Missing);
+    }
+    let member = match auth.member(&p, &id).await {
+        Ok(member) => member.ok_or(ApiError::Missing)?,
+        Err(failure) => return Ok(failure.response(&auth.api_resource, false)),
+    };
+    let view = bookmarks::View::Profile;
+    let shared = bookmarks::list(writable(&state)?, &id, view).await?;
+    Ok(Json(json!({
+        "id": id,
+        "displayName": member["displayName"],
+        "avatarUrl": member["avatarUrl"],
+        "groups": shared.groups,
+        "items": shared.items,
+    }))
+    .into_response())
 }
 
 async fn login(
@@ -370,8 +537,11 @@ pub enum ApiError {
     Invalid,
     InvalidResource,
     InvalidRules,
-    InvalidToken,
+    InvalidName,
     TooManyTokens,
+    InvalidBookmark,
+    TooManyGroups,
+    NameTaken,
     Feed(FeedError),
     Search(SearchError),
     Missing,
@@ -400,7 +570,7 @@ impl IntoResponse for ApiError {
                 "invalid_request",
                 "invalid season or number",
             ),
-            Self::InvalidToken => error(
+            Self::InvalidName => error(
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
                 "name must be 1-80 printable characters",
@@ -409,6 +579,21 @@ impl IntoResponse for ApiError {
                 StatusCode::CONFLICT,
                 "too_many_tokens",
                 &format!("a member can have {MAX_PER_USER} tokens"),
+            ),
+            Self::InvalidBookmark => error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "invalid bookmark or group",
+            ),
+            Self::TooManyGroups => error(
+                StatusCode::CONFLICT,
+                "too_many_groups",
+                &format!("a member can have {} groups", bookmarks::MAX_GROUPS),
+            ),
+            Self::NameTaken => error(
+                StatusCode::CONFLICT,
+                "name_taken",
+                "another group has that name",
             ),
             Self::Feed(FeedError::InvalidQuery) => error(
                 StatusCode::BAD_REQUEST,

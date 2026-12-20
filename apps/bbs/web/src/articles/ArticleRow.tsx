@@ -2,11 +2,13 @@
  * One article in a list. Who wrote it sits in its own column, so a page of rows
  * can be scanned by school; in a narrow list that column moves above the title.
  */
+import { cn } from "@herkules/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { BadgeCheck, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { ArticleSummaryDTO } from "../../../src/api/dto.ts";
+import { BookmarkButton } from "../bookmarks/BookmarkButton.tsx";
 import { formatDate } from "../lib/format.ts";
 import { imagePath } from "../lib/images.ts";
 import { cleanExcerpt } from "../lib/title.ts";
@@ -35,17 +37,29 @@ const unique = (values: (string | undefined)[]) =>
   [...new Set(values)].filter((value) => value !== undefined);
 
 /** Who published it: the school and its team, the organisers, or the account name. */
-export function Byline({ article }: { article: Article }) {
+export function Byline({ article, inline = false }: { article: Article; inline?: boolean }) {
   const { school, squad, official, author } = article;
   const Icon = official ? BadgeCheck : school || squad ? FACET_ICONS.school : UserRound;
   const name = official ? author : (school ?? squad ?? author);
   return (
-    <div className="flex min-w-0 gap-1.5 text-[13px] @max-[640px]:col-span-2 @max-[640px]:items-baseline">
+    <div
+      className={cn(
+        "flex min-w-0 gap-1.5 text-[13px]",
+        inline
+          ? "items-baseline"
+          : "@max-[640px]:col-span-2 @max-[640px]:items-baseline @max-[640px]:pr-32",
+      )}
+    >
       <Icon
         className={`mt-[3px] size-3.5 flex-none ${official ? "text-accent" : "text-muted-foreground"}`}
         aria-label={official ? "官方" : undefined}
       />
-      <div className="min-w-0 @max-[640px]:flex @max-[640px]:gap-1.5">
+      <div
+        className={cn(
+          "min-w-0",
+          inline ? "flex gap-1.5" : "@max-[640px]:flex @max-[640px]:gap-1.5",
+        )}
+      >
         <div className="truncate font-medium text-ink-2">{name}</div>
         {school && squad && !official && (
           <div className="truncate text-muted-foreground">{squad}</div>
@@ -59,10 +73,13 @@ export function Byline({ article }: { article: Article }) {
 export function ArticleRowBody({
   article,
   headline,
+  action,
   children,
 }: {
   article: Article;
   headline?: ReactNode;
+  /** A button beside the date. */
+  action?: ReactNode;
   children?: ReactNode;
 }) {
   const summary = cleanExcerpt(article.summary);
@@ -100,12 +117,15 @@ export function ArticleRowBody({
         </div>
       </div>
       <div className="flex flex-col items-end gap-1.5">
-        <time
-          className="text-[13px] whitespace-nowrap text-muted-foreground @max-[640px]:absolute @max-[640px]:top-3 @max-[640px]:right-4"
-          dateTime={article.at}
-        >
-          {formatDate(article.at)}
-        </time>
+        <div className="relative z-10 -my-1.5 -mr-2 flex items-center gap-0.5 @max-[640px]:absolute @max-[640px]:top-3 @max-[640px]:right-4">
+          <time
+            className="mr-2 text-[13px] whitespace-nowrap text-muted-foreground"
+            dateTime={article.at}
+          >
+            {formatDate(article.at)}
+          </time>
+          {action}
+        </div>
         {article.cover && (
           <img
             className="h-[70px] w-28 rounded-md border bg-white object-cover @max-[640px]:mt-1 @max-[640px]:h-[60px] @max-[640px]:w-24"
@@ -135,6 +155,7 @@ export function ArticleRow({ article, children }: { article: Article; children?:
           {article.title}
         </Link>
       }
+      action={<BookmarkButton kind="article" target={article.id} className="-ml-2" />}
     >
       {children}
     </ArticleRowBody>

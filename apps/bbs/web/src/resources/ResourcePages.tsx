@@ -7,6 +7,7 @@ import type {
   ResourceNode,
   ResourcePage,
 } from "../../../src/library/resources.ts";
+import { BookmarkButton } from "../bookmarks/BookmarkButton.tsx";
 import { formatDate } from "../lib/format.ts";
 import { FORUM, WIKI } from "../lib/official.ts";
 import { chinese } from "../lib/title.ts";
@@ -120,7 +121,10 @@ export function ResourceReader() {
         </ol>
       </nav>
       <article className="min-w-0">
-        <h1 className="screen-title mb-1.5">{page.title}</h1>
+        <div className="mb-1.5 flex items-start justify-between gap-4">
+          <h1 className="screen-title min-w-0">{page.title}</h1>
+          <BookmarkButton text kind="document" target={page.id} className="mt-0.5" />
+        </div>
         <p className="mb-7 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
           <span>
             原文更新 <time dateTime={page.updatedAt}>{formatDate(page.updatedAt)}</time>

@@ -5,7 +5,7 @@ use aes_gcm::{
     aead::{Aead, Payload},
 };
 use axum::{
-    http::{HeaderMap, Method, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use base64::{
@@ -629,29 +629,33 @@ impl Auth {
     /// Fetch Herkules user-info with the verified caller token, returning None
     /// on invalid data or issuer failure; application-specific fallback stays in the app.
     pub async fn user_profile(&self, p: &Principal) -> Option<Value> {
+        self.member(p, &p.subject).await.ok().flatten()
+    }
+    /// Any member's profile, read with the caller's own token. `None` when the issuer knows no
+    /// such user.
+    pub async fn member(&self, caller: &Principal, id: &str) -> Result<Option<Value>, Failure> {
         let url = format!(
             "{}/auth/api/users/{}",
             self.config.internal_origin,
-            encode_component(&p.subject)
+            encode_component(id)
         );
-        async {
-            let r = self
-                .client
-                .get(url)
-                .bearer_auth(&p.token)
-                .send()
-                .await
-                .ok()?;
-            if !r.status().is_success() {
-                return None;
-            }
-            let v = r.json::<Value>().await.ok()?;
-            ["id", "displayName", "avatarUrl", "githubId"]
-                .iter()
-                .all(|k| v[k].is_string())
-                .then_some(v)
+        let request = self.client.get(url).bearer_auth(&caller.token);
+        let response = request.send().await.map_err(|_| Failure::Unavailable)?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
         }
-        .await
+        if !response.status().is_success() {
+            return Err(Failure::Unavailable);
+        }
+        let v = response
+            .json::<Value>()
+            .await
+            .map_err(|_| Failure::Unavailable)?;
+        ["id", "displayName", "avatarUrl", "githubId"]
+            .iter()
+            .all(|k| v[k].is_string())
+            .then_some(Some(v))
+            .ok_or(Failure::Unavailable)
     }
 }
 /// Append all cookie updates, including multiple Set-Cookie values on errors.
@@ -681,7 +685,7 @@ fn redirect(location: &str, cookies: Vec<String>) -> Response {
     let location = encoded.as_str();
     with_cookies(
         (
-            axum::http::StatusCode::SEE_OTHER,
+            StatusCode::SEE_OTHER,
             [
                 (header::LOCATION, location),
                 (header::CACHE_CONTROL, "no-store"),
