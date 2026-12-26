@@ -29,7 +29,29 @@ impl Library {
         )
     }
     pub async fn head(&self, id: &str) -> Result<Option<Value>, sqlx::Error> {
-        let r=sqlx::query("SELECT source_article_id,title,introduction,substr(body_text,1,300) AS body_head,author,published_at,(SELECT url FROM article_images WHERE article_id=articles.id ORDER BY position LIMIT 1) AS image FROM articles WHERE id=$1 AND status='fetched'").bind(id).fetch_optional(self.pool()).await?;
+        self.article_head(Some(id), None).await
+    }
+
+    pub(crate) async fn head_by_number(&self, number: &str) -> Result<Option<Value>, sqlx::Error> {
+        self.article_head(None, Some(number)).await
+    }
+
+    async fn article_head(
+        &self,
+        id: Option<&str>,
+        number: Option<&str>,
+    ) -> Result<Option<Value>, sqlx::Error> {
+        let r = sqlx::query(
+            "SELECT source_article_id, title, introduction, substr(body_text,1,300) AS body_head,
+                    author, published_at,
+                    (SELECT url FROM article_images WHERE article_id = articles.id ORDER BY position LIMIT 1) AS image
+             FROM articles WHERE status = 'fetched' AND (id = $1 OR source_article_id = $2)
+             LIMIT 1",
+        )
+        .bind(id)
+        .bind(number)
+        .fetch_optional(self.pool())
+        .await?;
         let Some(r) = r else {
             return Ok(None);
         };

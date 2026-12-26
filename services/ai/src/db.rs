@@ -46,6 +46,7 @@ pub struct Key {
 
 #[derive(Clone, Debug, FromRow)]
 pub struct KeyOwner {
+    pub touch_due: bool,
     pub id: i64,
     pub sub: String,
 }
@@ -104,7 +105,8 @@ pub async fn revoke_key(db: &PgPool, sub: &str, id: i64) -> sqlx::Result<bool> {
 }
 
 pub async fn key_owner(db: &PgPool, hash: &str) -> sqlx::Result<Option<KeyOwner>> {
-    sqlx::query_as("select id, sub from api_keys where hash = $1 and revoked_at is null")
+    sqlx::query_as("select id, sub, (last_used_at is null or last_used_at < now() - interval '1 minute') as touch_due
+         from api_keys where hash = $1 and revoked_at is null")
         .bind(hash)
         .fetch_optional(db)
         .await
@@ -394,8 +396,7 @@ pub async fn insert_request(
     row: &NewRequest,
     bodies: Option<&NewBodies>,
 ) -> sqlx::Result<i64> {
-    let mut tx = db.begin().await?;
-    let (id,): (i64,) = sqlx::query_as(
+    let insert = sqlx::query_scalar(
         "insert into requests (at, sub, key_id, model, backend, method, route, status, duration_ms,
            streamed, cancelled, effort, prompt_tokens, cached_tokens, output_tokens, ttft_ms,
            decode_tps, tokens_per_round, level, error, admitted_inflight)
@@ -423,26 +424,27 @@ pub async fn insert_request(
     .bind(row.stats.tokens_per_round)
     .bind(row.level)
     .bind(&row.error)
-    .bind(row.admitted_inflight)
-    .fetch_one(&mut *tx)
-    .await?;
-    if let Some(b) = bodies {
-        sqlx::query(
-            "insert into request_bodies (request_id, at, request, request_bytes, request_truncated,
+    .bind(row.admitted_inflight);
+    let Some(b) = bodies else {
+        return insert.fetch_one(db).await;
+    };
+    let mut tx = db.begin().await?;
+    let id = insert.fetch_one(&mut *tx).await?;
+    sqlx::query(
+        "insert into request_bodies (request_id, at, request, request_bytes, request_truncated,
                response, response_bytes, response_truncated)
              values ($1, $2, $3, $4, $5, $6, $7, $8)",
-        )
-        .bind(id)
-        .bind(row.at)
-        .bind(&b.request)
-        .bind(b.request_bytes)
-        .bind(b.request_truncated)
-        .bind(&b.response)
-        .bind(b.response_bytes)
-        .bind(b.response_truncated)
-        .execute(&mut *tx)
-        .await?;
-    }
+    )
+    .bind(id)
+    .bind(row.at)
+    .bind(&b.request)
+    .bind(b.request_bytes)
+    .bind(b.request_truncated)
+    .bind(&b.response)
+    .bind(b.response_bytes)
+    .bind(b.response_truncated)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -922,6 +924,84 @@ mod tests {
             .to_utc();
         assert_eq!(bucket_start(t, 1_800), want);
         assert_eq!(bucket_start(want, 1_800), want);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs AI_TEST_DATABASE_URL"]
+    async fn request_insert_returns_the_record_with_or_without_bodies() {
+        let db = connect(&std::env::var("AI_TEST_DATABASE_URL").unwrap(), 2)
+            .await
+            .unwrap();
+        let sub = format!("insert-{}", Utc::now().timestamp_micros());
+        let key = create_key(&db, &sub, "test", &sub, "sk-hk-test")
+            .await
+            .unwrap();
+        let mut row = NewRequest {
+            at: Utc::now(),
+            sub,
+            key_id: key.id,
+            model: None,
+            backend: None,
+            method: "POST".into(),
+            route: "/v1/messages".into(),
+            status: 200,
+            duration_ms: 42,
+            streamed: false,
+            cancelled: false,
+            effort: None,
+            error: None,
+            stats: Stats::default(),
+            level: "metadata",
+            admitted_inflight: None,
+        };
+        let id = insert_request(&db, &row, None).await.unwrap();
+        assert!(
+            !request(&db, id, Some(&row.sub))
+                .await
+                .unwrap()
+                .unwrap()
+                .has_body
+        );
+        row.level = "full";
+        let pair = NewBodies {
+            request: vec![1],
+            request_bytes: 1,
+            request_truncated: false,
+            response: vec![2],
+            response_bytes: 1,
+            response_truncated: false,
+        };
+        let full = insert_request(&db, &row, Some(&pair)).await.unwrap();
+        assert_ne!(id, full);
+        assert_eq!(
+            bodies(&db, full).await.unwrap().unwrap().response,
+            pair.response
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "needs AI_TEST_DATABASE_URL"]
+    async fn key_touch_is_due_only_for_unused_or_stale_active_keys() {
+        let db = connect(&std::env::var("AI_TEST_DATABASE_URL").unwrap(), 2)
+            .await
+            .unwrap();
+        let sub = format!("touch-{}", Utc::now().timestamp_micros());
+        let key = create_key(&db, &sub, "test", &sub, "sk-hk-test")
+            .await
+            .unwrap();
+        assert!(key_owner(&db, &sub).await.unwrap().unwrap().touch_due);
+        touch_key(&db, key.id).await.unwrap();
+        assert!(!key_owner(&db, &sub).await.unwrap().unwrap().touch_due);
+        sqlx::query(
+            "update api_keys set last_used_at = now() - interval '2 minutes' where id = $1",
+        )
+        .bind(key.id)
+        .execute(&db)
+        .await
+        .unwrap();
+        assert!(key_owner(&db, &sub).await.unwrap().unwrap().touch_due);
+        revoke_key(&db, &sub, key.id).await.unwrap();
+        assert!(key_owner(&db, &sub).await.unwrap().is_none());
     }
 
     #[tokio::test]

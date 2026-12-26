@@ -158,7 +158,7 @@ export interface UsersDeps {
  */
 export function createUsers(deps: UsersDeps): Users {
   const { db, audit, avatarUrlFor, refreshAvatar, adminGithubLogins } = deps;
-  const infoOf = (u: UserRow): UserInfo => ({
+  const infoOf = (u: Pick<UserRow, "id" | "name" | "githubId">): UserInfo => ({
     id: u.id,
     displayName: u.name,
     avatarUrl: avatarUrlFor(u.id),

@@ -54,8 +54,10 @@ pub struct Article {
     pub introduction: Option<String>,
     pub excerpt: Option<String>,
     pub body_chars: i32,
-    pub link_count: i32,
-    pub image_count: i32,
+    pub link_count: usize,
+    pub image_count: usize,
+    #[serde(skip)]
+    pub(crate) refresh_due: bool,
     pub cover: Option<String>,
     pub tldr: Option<String>,
     pub content_format: Option<String>,
@@ -202,7 +204,8 @@ impl Library {
         let title: String = row.try_get("title")?;
         let content_format: Option<String> = row.try_get("content_format")?;
         let links: Value = row.try_get("links")?;
-        let images: Value = row.try_get("images")?;
+        let images: Vec<ArticleImage> = serde_json::from_value(row.try_get("images")?)
+            .map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
         let mut links: Vec<ArticleLink> =
             serde_json::from_value(links).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
         for link in &mut links {
@@ -241,15 +244,16 @@ impl Library {
             excerpt: excerpt(introduction.as_deref(), body_head.as_deref()),
             introduction,
             body_chars: row.try_get("body_chars")?,
-            link_count: row.try_get("link_count")?,
-            image_count: row.try_get("image_count")?,
+            link_count: links.len(),
+            image_count: images.len(),
+            refresh_due: row.try_get("refresh_due")?,
             cover: row.try_get("cover")?,
             tldr: row.try_get("tldr")?,
             content_format: content_format.filter(|v| v == "html" || v == "markdown"),
             content_html: row.try_get("content_html")?,
             body_text: row.try_get("body_text")?,
             links,
-            images: serde_json::from_value(images).map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+            images,
         }))
     }
 
@@ -258,15 +262,29 @@ impl Library {
         id: &str,
         format: ContentFormat,
     ) -> Result<Option<ArticleContent>, sqlx::Error> {
-        let row = sqlx::query("SELECT content_format, content_raw, content_html, body_text FROM articles WHERE id = $1 AND status = 'fetched'")
-            .bind(id).fetch_optional(&self.pool).await?;
-        let Some(row) = row else { return Ok(None) };
-        let source_format: Option<String> = row.try_get("content_format")?;
-        let raw: Option<String> = row.try_get("content_raw")?;
-        let html: Option<String> = row.try_get("content_html")?;
-        let text: Option<String> = row.try_get("body_text")?;
-        let (format, body) = content_body(format, source_format.as_deref(), raw, html, text);
-        Ok(Some(ArticleContent { format, body }))
+        // NULL means unavailable. An empty requested body still has its own format.
+        let row: Option<(bool, String)> = sqlx::query_as(
+            "SELECT preferred IS NOT NULL, coalesce(preferred, body_text, '')
+             FROM (
+                SELECT body_text, CASE
+                    WHEN $2 = 'markdown' AND content_format = 'markdown' THEN content_raw
+                    WHEN $2 = 'html' THEN content_html
+                END AS preferred
+                FROM articles WHERE id = $1 AND status = 'fetched'
+             ) AS content",
+        )
+        .bind(id)
+        .bind(format.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(available, body)| ArticleContent {
+            format: if available {
+                format
+            } else {
+                ContentFormat::Text
+            },
+            body,
+        }))
     }
 
     pub async fn tags(&self) -> Result<TagIndex, sqlx::Error> {
@@ -344,20 +362,6 @@ pub fn excerpt(introduction: Option<&str>, body_head: Option<&str>) -> Option<St
         .map(|s| truncate(&s, 200))
 }
 
-fn content_body(
-    format: ContentFormat,
-    source: Option<&str>,
-    raw: Option<String>,
-    html: Option<String>,
-    text: Option<String>,
-) -> (ContentFormat, String) {
-    match (format, source, raw, html) {
-        (ContentFormat::Markdown, Some("markdown"), Some(raw), _) => (ContentFormat::Markdown, raw),
-        (ContentFormat::Html, _, _, Some(html)) => (ContentFormat::Html, html),
-        _ => (ContentFormat::Text, text.unwrap_or_default()),
-    }
-}
-
 /// The existing API accepts Crockford-shaped IDs case-insensitively, then uppercases them.
 pub fn article_id(raw: &str) -> Option<String> {
     (raw.len() == 26
@@ -380,23 +384,6 @@ mod tests {
         assert_eq!(truncate("🤖控制器", 2), "🤖控…");
         assert_eq!(excerpt(None, Some(" \n ")), None);
         assert_eq!(truncate("控制", 2), "控制");
-    }
-    #[test]
-    fn markdown_on_html_falls_back_to_text() {
-        assert_eq!(
-            content_body(
-                ContentFormat::Markdown,
-                Some("html"),
-                Some("<p>x</p>".into()),
-                Some("<p>x</p>".into()),
-                Some("x".into())
-            ),
-            (ContentFormat::Text, "x".into())
-        );
-        assert_eq!(
-            content_body(ContentFormat::Html, None, None, None, None),
-            (ContentFormat::Text, "".into())
-        );
     }
     #[test]
     fn ids_match_the_existing_api() {

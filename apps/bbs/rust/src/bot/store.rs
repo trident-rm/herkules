@@ -251,6 +251,24 @@ impl Store {
             "duplicate"
         })
     }
+    /// Avoid opening two transactions on every idle poll. The claims below
+    /// still lock and recheck the rows, including any expired leases.
+    pub async fn has_work(&self, at: DateTime<Utc>) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT FROM bot_inbound_receipts
+                WHERE state = 'pending' OR (state = 'leased' AND leased_until <= $1)
+             ) OR EXISTS (
+                SELECT FROM bot_deliveries
+                WHERE (state = 'pending' AND scheduled_at <= $1 AND next_attempt_at <= $1)
+                   OR (state = 'leased' AND leased_until <= $1)
+             )",
+        )
+        .bind(at)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     pub async fn plan(&self, library: &Library, at: DateTime<Utc>) -> Result<bool> {
         let token = id();
         let mut tx = self.pool.begin().await?;

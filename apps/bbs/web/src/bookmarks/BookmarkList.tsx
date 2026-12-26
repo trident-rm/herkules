@@ -1,5 +1,5 @@
 /** Rows of bookmarks, on the member's own page and on a profile. */
-import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQueries } from "@tanstack/react-query";
 import { Link, useRouteContext } from "@tanstack/react-router";
 import { BookMarked, MessagesSquare } from "lucide-react";
 import type { ReactNode } from "react";
@@ -9,16 +9,22 @@ import { Byline, LIST } from "../articles/ArticleRow.tsx";
 import { formatDate } from "../lib/format.ts";
 import { imagePath } from "../lib/images.ts";
 import { chinese } from "../lib/title.ts";
-import { resolve, seasonsOf, type Resolved, type Sources, type Target } from "./model.ts";
+import { resolve, titleSources, type Resolved, type Sources, type Target } from "./model.ts";
 
 /** The titles behind `items`. The route loaders have fetched them already. */
 export function useSources(items: readonly Target[]): Sources {
   const { q } = useRouteContext({ from: "__root__" });
-  const { data: index } = useSuspenseQuery(q.articleIndex());
-  const { data: catalog } = useSuspenseQuery(q.resourceCatalog());
-  const seasons = seasonsOf(items);
+  const { articles, documents, seasons } = titleSources(items);
+  const indexes = articles ? [q.articleIndex()] : [];
+  const catalogs = documents ? [q.resourceCatalog()] : [];
+  const [index] = useSuspenseQueries({ queries: indexes });
+  const [catalog] = useSuspenseQueries({ queries: catalogs });
   const answers = useSuspenseQueries({ queries: seasons.map((season) => q.ruleSeason(season)) });
-  return { index, catalog, rules: new Map(seasons.map((s, i) => [s, answers[i]!.data])) };
+  return {
+    index: index?.data ?? [],
+    catalog: catalog?.data,
+    rules: new Map(seasons.map((s, i) => [s, answers[i]!.data])),
+  };
 }
 
 const TITLE = "text-ink after:absolute after:inset-0";

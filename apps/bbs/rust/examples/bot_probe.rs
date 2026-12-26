@@ -85,6 +85,7 @@ async fn call(v: Value) -> Result<Value, Box<dyn std::error::Error + Send + Sync
                         )
                         .await?
                 ),
+                "hasWork" => json!(store.has_work(at).await?),
                 "lease" => serde_json::to_value(store.lease(at).await?)?,
                 "settle" => {
                     let d: Delivery = serde_json::from_value(v["delivery"].clone())?;

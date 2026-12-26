@@ -16,7 +16,7 @@ import {
 import { AboutPage } from "./about/AboutPage.tsx";
 import type { BbsApi } from "./api/client.ts";
 import type { Queries } from "./api/queries.ts";
-import { seasonsOf, type Target } from "./bookmarks/model.ts";
+import { titleSources, type Target } from "./bookmarks/model.ts";
 import { ArticlesPage } from "./articles/ArticlesPage.tsx";
 import { HomePage } from "./home/HomePage.tsx";
 import { ArticlePage } from "./reader/ArticlePage.tsx";
@@ -233,12 +233,14 @@ export const accountRoute = createRoute({
 });
 
 /** Titles come from the same lists the other pages use. */
-const loadTitles = ({ queryClient, q }: RouterContext, items: readonly Target[]) =>
-  Promise.all([
-    queryClient.ensureQueryData(q.articleIndex()),
-    queryClient.ensureQueryData(q.resourceCatalog()),
-    ...seasonsOf(items).map((season) => queryClient.ensureQueryData(q.ruleSeason(season))),
+const loadTitles = ({ queryClient, q }: RouterContext, items: readonly Target[]) => {
+  const { articles, documents, seasons } = titleSources(items);
+  return Promise.all([
+    articles && queryClient.ensureQueryData(q.articleIndex()),
+    documents && queryClient.ensureQueryData(q.resourceCatalog()),
+    ...seasons.map((season) => queryClient.ensureQueryData(q.ruleSeason(season))),
   ]);
+};
 
 export const bookmarksRoute = createRoute({
   getParentRoute: parent,

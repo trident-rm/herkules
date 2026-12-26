@@ -8,7 +8,7 @@ import type { TestBbs } from "../../tests/helpers.ts";
 import { APP_ORIGIN, createTestBbs, fetchVia } from "../../tests/helpers.ts";
 import { createApi, type BbsApi } from "../src/api/client.ts";
 import { createQueries } from "../src/api/queries.ts";
-import { resolve, seasonsOf, withBookmark, type Sources } from "../src/bookmarks/model.ts";
+import { resolve, titleSources, withBookmark, type Sources } from "../src/bookmarks/model.ts";
 
 const at = "2026-12-01T00:00:00.000Z";
 const article = { kind: "article", target: "7", note: "", groups: ["a"] } as const;
@@ -72,8 +72,22 @@ describe("resolve", () => {
       expect(resolve(gone, sources)).toEqual({ kind: "gone" });
   });
 
-  it("asks only for the seasons in the list", () => {
-    expect(seasonsOf([...state.items, { kind: "rule", target: "2027/9" }])).toEqual([2027]);
+  it("loads only the title sources still in the list", () => {
+    const doc = { kind: "document", target: "2" } as const;
+    expect(titleSources([])).toEqual({ articles: false, documents: false, seasons: [] });
+    expect(titleSources([doc])).toEqual({ articles: false, documents: true, seasons: [] });
+    expect(titleSources([article])).toEqual({ articles: true, documents: false, seasons: [] });
+    expect(titleSources([...state.items, doc, { kind: "rule", target: "2027/9" }])).toEqual({
+      articles: true,
+      documents: true,
+      seasons: [2027],
+    });
+    const remaining = withBookmark(state, { ...article, groups: [] });
+    expect(titleSources(remaining.items)).toEqual({
+      articles: false,
+      documents: false,
+      seasons: [2027],
+    });
   });
 });
 

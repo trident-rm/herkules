@@ -5,8 +5,8 @@ SELECT articles.id, source_article_id, canonical_url AS url, title,
        substr(body_text, 1, 800) AS body_head,
        (SELECT coalesce(jsonb_agg(tag ORDER BY position), '[]'::jsonb)
           FROM article_tags WHERE article_id = articles.id) AS tags,
-       (SELECT count(*)::int FROM article_links WHERE article_id = articles.id) AS link_count,
-       (SELECT count(*)::int FROM article_images WHERE article_id = articles.id) AS image_count,
+       (refresh_requested_at IS NULL AND
+        coalesce(fetched_at, '-infinity'::timestamptz) < now() - interval '24 hours') AS refresh_due,
        (SELECT id FROM article_images WHERE article_id = articles.id ORDER BY position LIMIT 1) AS cover,
        article_ai.overview_json ->> 'tldr' AS tldr,
        content_format, content_html, body_text,

@@ -309,9 +309,25 @@ try {
     await node.activateAndBaseline(activation),
     "repeat baseline",
   );
+  same(await rust("hasWork", activation), false, "idle after baseline");
+  const sql = raw[1]!;
+  const later = new Date(activation.getTime() + 1000);
+  await rust("accept", activation, { message: message("/help") });
+  same(await rust("hasWork", activation), true, "inbound receipt");
+  await sql`UPDATE bot_inbound_receipts SET state='leased', leased_until=${later}`;
+  same(await rust("hasWork", activation), false, "unexpired receipt");
+  same(await rust("hasWork", later), true, "receipt lease expires at boundary");
+  await sql`DELETE FROM bot_inbound_receipts WHERE message_id='om_fixture'`;
   for (let i = 1; i <= 7; i++) await add(i, new Date(activation.getTime() + i * 1000));
   const at = new Date(activation.getTime() + 60000);
   same(await rust("reconcile", at), await node.reconcile(at), "three slots and overflow");
+  same(await rust("hasWork", activation), false, "future delivery");
+  same(await rust("hasWork", at), true, "scheduled delivery");
+  await sql`UPDATE bot_deliveries SET next_attempt_at=${new Date(at.getTime() + 1000)}`;
+  same(await rust("hasWork", at), false, "retry delay");
+  await sql`UPDATE bot_deliveries SET state='leased', leased_until=${at}`;
+  same(await rust("hasWork", at), true, "expired delivery lease");
+  await sql`UPDATE bot_deliveries SET state='pending', leased_until=null, next_attempt_at=scheduled_at`;
   async function compareState(label: string) {
     const snapshot = async (sql: ReturnType<typeof postgres>) => ({
       decisions:

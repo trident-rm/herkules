@@ -149,7 +149,9 @@ try {
   assert.equal(stored.headers.get("content-type"), "image/webp");
   assert.equal(stored.headers.get("cache-control"), "public, max-age=31536000, immutable");
   assert.equal((await image(IMAGE.second, 1600)).headers.get("location"), originals[1]);
-  assert.equal((await image("01J0000000000000000000MG03", 480)).status, 404);
+  const missingImage = await image("01J0000000000000000000MG03", 480);
+  assert.equal(missingImage.status, 404);
+  assert.equal(missingImage.headers.get("cache-control"), "no-store");
   checks += 3;
   assert.equal((await fetch(`${origin}/api/rules/2027/99`)).status, 404);
   checks++;
@@ -391,6 +393,20 @@ try {
     checks++;
   }
   const { sourceArticleId: number } = (await fixture.library.article(ID.A))!;
+  for (const method of ["GET", "HEAD"]) {
+    for (const [id, status] of [
+      [number, 307],
+      ["999999999", 404],
+    ] as const) {
+      const response = await fetch(`${origin}/article/${id}/share-v1-old.png`, {
+        method,
+        redirect: "manual",
+      });
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      checks++;
+    }
+  }
   const byNumber = await fetch(`${origin}/api/articles/${number}`);
   assert.deepEqual(await byNumber.json(), json(await fixture.library.article(ID.A)));
   checks++;

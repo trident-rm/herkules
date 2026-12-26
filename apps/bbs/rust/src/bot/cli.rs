@@ -282,8 +282,13 @@ async fn work(
             tracing::debug!(%report, "bot reconciled");
             reconciled = tokio::time::Instant::now();
         }
-        store.plan(library, now).await?;
-        if let Some(delivery) = store.lease(now).await? {
+        let delivery = if store.has_work(now).await? {
+            store.plan(library, now).await?;
+            store.lease(now).await?
+        } else {
+            None
+        };
+        if let Some(delivery) = delivery {
             // SIGTERM lets this bounded send finish while the lock monitor stays alive.
             // Lock loss cancels the waiter; the durable lease retains its UUID for recovery.
             let outcome = tokio::select! {
