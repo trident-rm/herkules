@@ -634,7 +634,11 @@ impl Live {
         let seconds = at.duration_since(last_at).as_secs_f64();
         let rate = |current: Option<f64>, last: Option<f64>| {
             let delta = current? - last?;
-            (seconds > 0.0 && delta >= 0.0).then(|| delta / seconds)
+            if seconds > 0.0 && delta >= 0.0 {
+                Some(delta / seconds)
+            } else {
+                None
+            }
         };
         self.prefill_tps = rate(self.tokens.prefill, previous.tokens.prefill);
         self.prompt_tps = rate(self.tokens.prompt, previous.tokens.prompt);
