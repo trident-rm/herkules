@@ -199,12 +199,14 @@ async fn authenticate(
             ));
         }
     }
-    let (db, id) = (app.db.clone(), owner.id);
-    tokio::spawn(async move {
-        if let Err(e) = db::touch_key(&db, id).await {
-            tracing::warn!("touch key: {e}");
-        }
-    });
+    if owner.touch_due {
+        let (db, id) = (app.db.clone(), owner.id);
+        tokio::spawn(async move {
+            if let Err(e) = db::touch_key(&db, id).await {
+                tracing::warn!("touch key: {e}");
+            }
+        });
+    }
     Ok(owner)
 }
 

@@ -158,6 +158,38 @@ export async function nativeParity(databaseUrl: string, library: Library, db: Bb
       }) as typeof node.app.request,
     };
     const nodeFetch = fetchVia(node.app);
+    const edgeHeader = "cloudflare-cdn-cache-control";
+    for (const path of ["/api/article-index", "/api/resources", "/api/rules"]) {
+      const response = await rustRequest(path);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get(edgeHeader), "public, max-age=60, must-revalidate");
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(response.headers.has("set-cookie"), false);
+      for (const headers of [
+        { cookie: "test=1" },
+        { cookie: "" },
+        { authorization: "" },
+        { authorization: "Bearer invalid" },
+      ]) {
+        const privateRead = await rustRequest(path, { headers });
+        assert.equal(privateRead.headers.has(edgeHeader), false);
+        if (headers.authorization) assert.equal(privateRead.status, 401);
+      }
+      assert.equal((await rustRequest(path + "?q=1")).headers.has(edgeHeader), false);
+      assert.equal((await rustRequest(path, { method: "HEAD" })).headers.has(edgeHeader), false);
+      checks++;
+    }
+    for (const path of [
+      "/api/viewer",
+      "/api/status",
+      "/api/rules/2027/3",
+      "/api/resources/123",
+      "/api/v1/rules",
+      "/api/bookmarks",
+    ]) {
+      assert.equal((await rustRequest(path)).headers.has(edgeHeader), false, path);
+      checks++;
+    }
     const paths = [
       "/api/articles?limit=2",
       `/api/articles/${ID.A}`,

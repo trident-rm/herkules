@@ -60,16 +60,49 @@ test("shared Rust inputs rebuild both Rust runtimes", () => {
     "Cargo.toml",
     "Cargo.lock",
     "packages/auth-rust/src/session.rs",
-    "services/ai/Cargo.toml",
+    "packages/auth-rust/Cargo.toml",
   ]) {
     assert.deepEqual(selectImageTargets([path]).targets, ["bbs", "bbs-web", "ai"]);
+    assert.deepEqual(selectImageTargets([path]).binaries, ["bbs", "ai"]);
   }
+});
+
+test("service manifests and resolved lock changes select independent release binaries", () => {
+  for (const [manifest, binary] of [
+    ["services/ai/Cargo.toml", "ai"],
+    ["apps/bbs/rust/Cargo.toml", "bbs"],
+    ["packages/feishu-rust/Cargo.toml", "bbs"],
+  ]) {
+    assert.deepEqual(selectImageTargets([manifest]).binaries, [binary]);
+    const selection = selectImageTargets([manifest, "Cargo.lock"], { lockChanges: [] });
+    assert.deepEqual(selection.binaries, [binary]);
+    assert.deepEqual(selection.rust, selectImageTargets([], { all: true }).rust);
+    assert.deepEqual(selectImageTargets(["Cargo.lock"], { lockChanges: [binary] }).binaries, [
+      binary,
+    ]);
+  }
+  assert.deepEqual(
+    selectImageTargets(["apps/bbs/rust/Cargo.toml", "Cargo.lock"], {
+      lockChanges: ["ai"],
+    }).binaries,
+    ["bbs", "ai"],
+  );
+});
+
+test("only a jobs image is required for standalone Drizzle changes", () => {
+  const job = "apps/bbs/drizzle/0009_examples.sql";
+  assert.deepEqual(selectImageTargets([job]).targets, ["bbs"]);
+  assert.deepEqual(selectImageTargets([job, "apps/bbs/web/src/app.tsx"]).targets, [
+    "bbs",
+    "bbs-web",
+  ]);
 });
 
 test("AI Rust changes build AI and run only its Rust checks", () => {
   for (const path of ["services/ai/src/api.rs", "services/ai/migrations/0001_init.sql"]) {
     assert.deepEqual(selectImageTargets([path]), {
       targets: ["ai"],
+      binaries: ["ai"],
       deploy: true,
       javascript: [],
       rust: ["herkules-ai"],
@@ -81,6 +114,7 @@ test("BBS native and Feishu transport changes keep the BBS images paired", () =>
   assert.deepEqual(selectImageTargets(["apps/bbs/rust/src/http.rs"]).targets, ["bbs", "bbs-web"]);
   assert.deepEqual(selectImageTargets(["packages/feishu-rust/src/lib.rs"]), {
     targets: ["bbs", "bbs-web"],
+    binaries: ["bbs"],
     deploy: true,
     javascript: [],
     rust: ["herkules-bbs", "herkules-feishu"],
@@ -90,6 +124,7 @@ test("BBS native and Feishu transport changes keep the BBS images paired", () =>
 test("contract vectors run both language checks without publishing images", () => {
   assert.deepEqual(selectImageTargets(["docs/tokens-vectors.json"]), {
     targets: [],
+    binaries: [],
     deploy: false,
     javascript: ["./packages/auth-middleware"],
     rust: ["herkules-auth"],
@@ -151,4 +186,21 @@ test("changes to component hook configs run their JavaScript and Rust checks wit
   assert.deepEqual(shared.targets, []);
   assert.deepEqual(shared.javascript, ["."]);
   assert.deepEqual(shared.rust, selectImageTargets([], { all: true }).rust);
+});
+
+test("release compilation selects only changed binary stages", () => {
+  for (const path of [
+    "Dockerfile",
+    ".dockerignore",
+    "Cargo.lock",
+    "packages/auth-rust/src/lib.rs",
+  ]) {
+    assert.deepEqual(selectImageTargets([path]).binaries, ["bbs", "ai"]);
+  }
+  assert.deepEqual(selectImageTargets([], { all: true }).binaries, ["bbs", "ai"]);
+  assert.deepEqual(selectImageTargets(["packages/ui/src/button.tsx"]).binaries, []);
+  assert.deepEqual(
+    selectImageTargets(["apps/bbs/rust/src/main.rs", "services/ai/web/src/App.tsx"]).binaries,
+    ["bbs"],
+  );
 });

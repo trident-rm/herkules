@@ -38,9 +38,9 @@ rmcp = { version = "3.5.0", default-features = false, features = [
 tower = { version = "0.5", features = ["util"] }
 
 ammonia = "4.2"
-scraper = "0.27"
+scraper = { version = "0.27", default-features = false, features = ["errors"] }
 ego-tree = "0.11"
-pulldown-cmark = "0.13"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 sha2 = "0.11"
 hex = "0.4"
 rand = "0.10"

@@ -35,15 +35,19 @@ export function withBookmark(
   return { ...state, items };
 }
 
-/** The rule seasons a list needs. */
-export function seasonsOf(items: readonly Target[]): number[] {
+/** Shared by the route loader and the screen, including after edits. */
+export function titleSources(items: readonly Target[]) {
   const rules = items.filter((item) => item.kind === "rule");
-  return [...new Set(rules.map((item) => Number(item.target.split("/")[0])))];
+  return {
+    articles: items.some((item) => item.kind === "article"),
+    documents: items.some((item) => item.kind === "document"),
+    seasons: [...new Set(rules.map((item) => Number(item.target.split("/")[0])))],
+  };
 }
 
 export interface Sources {
   readonly index: readonly ArticleIndexEntry[];
-  readonly catalog: ResourceCatalog;
+  readonly catalog: ResourceCatalog | undefined;
   readonly rules: ReadonlyMap<number, readonly RuleAnswer[]>;
 }
 
@@ -69,6 +73,7 @@ export function resolve({ kind, target }: Target, { index, catalog, rules }: Sou
       return article ? { kind, title: article.title, at: article.at, article } : { kind: "gone" };
     }
     case "document": {
+      if (!catalog) return { kind: "gone" };
       const node = findNode(catalog.tree, target);
       return node ? { kind, title: node.title, at: catalog.updatedAt[target] } : { kind: "gone" };
     }

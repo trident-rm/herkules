@@ -61,7 +61,7 @@ pub(crate) async fn overview(pool: &PgPool) -> Result<Overview, sqlx::Error> {
     )
     .fetch_all(pool)
     .await?;
-    let latest = sqlx::query_as("SELECT * FROM rule_answers ORDER BY id DESC LIMIT $1")
+    let latest = sqlx::query_as("SELECT id, season, number, competition, manual, school, team, question, answer, updated_at FROM rule_answers ORDER BY id DESC LIMIT $1")
         .bind(LATEST)
         .fetch_all(pool)
         .await?;
@@ -69,7 +69,7 @@ pub(crate) async fn overview(pool: &PgPool) -> Result<Overview, sqlx::Error> {
 }
 
 pub(crate) async fn season(pool: &PgPool, season: i32) -> Result<Vec<Answer>, sqlx::Error> {
-    sqlx::query_as("SELECT * FROM rule_answers WHERE season = $1 ORDER BY id DESC")
+    sqlx::query_as("SELECT id, season, number, competition, manual, school, team, question, answer, updated_at FROM rule_answers WHERE season = $1 ORDER BY id DESC")
         .bind(season)
         .fetch_all(pool)
         .await
@@ -83,7 +83,7 @@ pub(crate) async fn search(
     limit: i64,
 ) -> Result<Vec<Answer>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT * FROM rule_answers WHERE ($1::int IS NULL OR season = $1) AND \
+        "SELECT id, season, number, competition, manual, school, team, question, answer, updated_at FROM rule_answers WHERE ($1::int IS NULL OR season = $1) AND \
          lower(normalize(concat_ws(' ', question, answer, school, team), NFKC)) LIKE ALL ($2) \
          ORDER BY id DESC LIMIT $3",
     )
@@ -91,6 +91,21 @@ pub(crate) async fn search(
     .bind(crate::feed::terms(query))
     .bind(limit)
     .fetch_all(pool)
+    .await
+}
+
+/// Preview text without the signed attachment URLs.
+pub(crate) async fn text(
+    pool: &PgPool,
+    season: i32,
+    number: i32,
+) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT question, answer FROM rule_answers WHERE season = $1 AND number = $2 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(season)
+    .bind(number)
+    .fetch_optional(pool)
     .await
 }
 

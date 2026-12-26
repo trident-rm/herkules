@@ -5,6 +5,9 @@ on:
       targets:
         required: true
         type: string
+      binaries:
+        required: true
+        type: string
       previous-images:
         required: true
         type: string
@@ -34,6 +37,18 @@ jobs:
       - name: Verify application route fragments
         if: contains(fromJSON(inputs.targets), 'platform')
         run: sh tools/images/caddy.test.sh
+      - name: Resolve release binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGETS: ${{ inputs.targets }}
+          BINARIES: ${{ inputs.binaries }}
+          PREVIOUS_IMAGES: ${{ inputs.previous-images }}
+        run: |
+          while read -r binary; do
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name "binary-$binary" --dir "$RUNNER_TEMP/binaries/$binary/usr/local/bin"
+          done < <(jq -r '.[]' <<< "$BINARIES")
+          node tools/images/binary-contexts.mjs > "$RUNNER_TEMP/binary-contexts.json"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
         with:
@@ -56,6 +71,8 @@ jobs:
           files: |
             tools/images/docker-bake.hcl
             ${{ steps.meta.outputs.bake-file-labels }}
+            ${{ runner.temp }}/binary-contexts.json
+          allow: fs.read=${{ runner.temp }}/binaries
           targets: ${{ steps.rev.outputs.bake }}
           push: true
       - name: Record immutable image references
@@ -77,22 +94,38 @@ jobs:
               '{target: $target, image: $image}' > "image-update/$target.json"
           done
       - name: Verify the published BBS runtime and schema preparation together
-        if: contains(fromJSON(inputs.targets), 'bbs-web')
+        if: contains(fromJSON(inputs.targets), 'bbs')
+        env:
+          PREVIOUS_IMAGES: ${{ inputs.previous-images }}
         run: |
           BBS_JOBS_TEST_IMAGE=$(jq -r '.image' image-update/bbs.json)
-          BBS_WEB_TEST_IMAGE=$(jq -r '.image' image-update/bbs-web.json)
+          if [[ -f image-update/bbs-web.json ]]; then
+            BBS_WEB_TEST_IMAGE=$(jq -er '.image' image-update/bbs-web.json)
+          else
+            # Migration-only publications must still work with the verified web image.
+            BBS_WEB_TEST_IMAGE=$(jq -er '.["bbs-web"]' <<< "$PREVIOUS_IMAGES")
+          fi
           export BBS_JOBS_TEST_IMAGE BBS_WEB_TEST_IMAGE
-          docker pull "$BBS_JOBS_TEST_IMAGE"
-          docker pull "$BBS_WEB_TEST_IMAGE"
+          docker pull "$BBS_JOBS_TEST_IMAGE" &
+          jobs_pull=$!
+          rc=0
+          docker pull "$BBS_WEB_TEST_IMAGE" || rc=$?
+          wait "$jobs_pull" || rc=$?
+          if (( rc != 0 )); then exit "$rc"; fi
           sh tools/images/bbs-web.test.sh
       - name: Update convenience tags for verified images
         run: |
+          pids=()
           for update in image-update/*.json; do
-            target=$(jq -r '.target' "$update")
-            image=$(jq -r '.image' "$update")
+            target=$(jq -er '.target' "$update")
+            image=$(jq -er '.image' "$update")
             docker buildx imagetools create --prefer-index=false \
-              --tag "ghcr.io/$GITHUB_REPOSITORY/$target:latest" "$image"
+              --tag "ghcr.io/$GITHUB_REPOSITORY/$target:latest" "$image" &
+            pids+=("$!")
           done
+          rc=0
+          for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
+          exit "$rc"
       - name: Assemble tested application manifest
         env:
           PREVIOUS_IMAGES: ${{ inputs.previous-images }}

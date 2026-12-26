@@ -145,7 +145,14 @@ async fn browser(State(state): State<WebState>, request: Request) -> Response {
         && filename.starts_with("share-v1-")
         && filename.ends_with(".png")
     {
-        return article_share_card(&state, number, filename).await;
+        let mut response = article_share_card(&state, number, filename).await;
+        // A missing article or a busy renderer can recover on the next request.
+        if response.status() != StatusCode::OK {
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+        }
+        return response;
     }
     let asset = path.starts_with("/assets/");
     let public_file = asset
@@ -265,10 +272,7 @@ async fn document_meta(state: &WebState, path: &str) -> Result<Meta, sqlx::Error
         if !resources::valid_id(number) {
             return Ok(Meta::Missing);
         }
-        return Ok(match library.article_by_number(number).await? {
-            Some(id) => known(library.head(&id).await?),
-            None => Meta::Missing,
-        });
+        return Ok(known(library.head_by_number(number).await?));
     }
     if let Some(id) = path
         .strip_prefix(WIKI)
@@ -289,12 +293,12 @@ async fn document_meta(state: &WebState, path: &str) -> Result<Meta, sqlx::Error
         let (Ok(season), Ok(number)) = (season.parse(), number.parse()) else {
             return Ok(Meta::Missing);
         };
-        let detail = rules::answer(library.pool(), season, number).await?;
-        return Ok(known(detail.map(|detail| {
+        let text = rules::text(library.pool(), season, number).await?;
+        return Ok(known(text.map(|(question, answer)| {
             page_meta(
                 path,
                 &format!("规则答疑 {season} #{number}"),
-                &format!("{} 答：{}", detail.text.question, detail.text.answer),
+                &format!("{question} 答：{answer}"),
             )
         })));
     }
@@ -306,16 +310,21 @@ async fn article_share_card(state: &WebState, number: &str, filename: &str) -> R
         return not_found();
     }
     let path = format!("/article/{number}");
-    let meta = match document_meta(state, &path).await {
-        Ok(Meta::Known(meta)) => meta,
-        Ok(_) => return not_found(),
+    let title: String = match sqlx::query_scalar(
+        "SELECT title FROM articles WHERE source_article_id = $1 AND status = 'fetched' LIMIT 1",
+    )
+    .bind(number)
+    .fetch_optional(state.library.pool())
+    .await
+    {
+        Ok(Some(title)) => title,
+        Ok(None) => return not_found(),
         Err(error) => {
             tracing::error!(%error, "share card metadata unavailable");
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
-    let title = meta["title"].as_str().unwrap_or_default();
-    let expected = share_card::filename(title);
+    let expected = share_card::filename(&title);
     if filename != expected {
         return Redirect::temporary(&format!("{path}/{expected}")).into_response();
     }
@@ -323,7 +332,6 @@ async fn article_share_card(state: &WebState, number: &str, filename: &str) -> R
     let Ok(permit) = RENDERS.try_acquire() else {
         return Redirect::temporary(share_card::FALLBACK).into_response();
     };
-    let title = title.to_owned();
     match tokio::task::spawn_blocking(move || {
         let _permit = permit;
         share_card::render(&title).map_err(|e| e.to_string())

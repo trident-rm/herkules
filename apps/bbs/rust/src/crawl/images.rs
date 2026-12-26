@@ -1,5 +1,6 @@
 //! Fills `IMAGE_DIR` with resized article images, newest articles first.
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -117,6 +118,16 @@ impl Images {
             .map_err(|e| Error::Internal(format!("{}: {e}", path.display())))
     }
 
+    // A sweep normally finds thousands of hits. Include empty refusal markers.
+    async fn inventory(dir: &Path) -> std::io::Result<HashSet<PathBuf>> {
+        let mut entries = fs::read_dir(dir).await?;
+        let mut paths = HashSet::new();
+        while let Some(entry) = entries.next_entry().await? {
+            paths.insert(entry.path());
+        }
+        Ok(paths)
+    }
+
     async fn fill(&self) -> Result<usize> {
         let images: Vec<(String, String)> = sqlx::query_as(
             "SELECT i.id, i.url FROM article_images i JOIN articles a ON a.id = i.article_id \
@@ -125,10 +136,16 @@ impl Images {
         )
         .fetch_all(&self.pool)
         .await?;
+        let existing = Self::inventory(&self.dir)
+            .await
+            .map_err(|e| Error::Internal(format!("IMAGE_DIR {}: {e}", self.dir.display())))?;
         let mut stored = 0;
         for (id, url) in &images {
             for width in WIDTHS {
                 let path = file(&self.dir, id, width);
+                if existing.contains(&path) {
+                    continue;
+                }
                 let Some(url) = resized(url, width) else {
                     continue;
                 };
@@ -173,6 +190,25 @@ impl Images {
 mod tests {
     use super::*;
     use axum::{Router, http::StatusCode, routing::get};
+
+    #[tokio::test]
+    async fn inventory_observes_refusals_and_removals_between_sweeps() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&dir).await.unwrap();
+        let refusal = file(&dir, "a", 480);
+        let missing = file(&dir, "a", 1600);
+        fs::write(&refusal, []).await.unwrap();
+        fs::write(missing.with_extension("partial"), b"bytes")
+            .await
+            .unwrap();
+        let paths = Images::inventory(&dir).await.unwrap();
+        assert!(paths.contains(&refusal));
+        assert!(!paths.contains(&missing));
+        fs::remove_file(&refusal).await.unwrap();
+        assert!(!Images::inventory(&dir).await.unwrap().contains(&refusal));
+        fs::remove_dir_all(&dir).await.unwrap();
+        assert!(Images::inventory(&dir).await.is_err());
+    }
 
     #[tokio::test]
     async fn refusals_are_final_and_outages_are_not() {

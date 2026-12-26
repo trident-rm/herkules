@@ -8,10 +8,28 @@ const nodeBuildInputs = new Set([
   "pnpm-workspace.yaml",
   "vite.config.ts",
 ]);
-export function selectImageTargets(paths, { all = false } = {}) {
-  if (all) return { targets: allTargets, deploy: true, javascript: ["."], rust: rustPackages };
+const releaseRecipes = new Set([
+  ".github/workflows/image-build.yml",
+  "tools/images/binary-contexts.mjs",
+  "tools/images/cargo_inputs.py",
+  "tools/images/image-targets.mjs",
+  "Dockerfile",
+  ".dockerignore",
+  "tools/images/docker-bake.hcl",
+]);
+
+export function selectImageTargets(paths, { all = false, lockChanges = ["bbs", "ai"] } = {}) {
+  if (all)
+    return {
+      binaries: ["bbs", "ai"],
+      targets: allTargets,
+      deploy: true,
+      javascript: ["."],
+      rust: rustPackages,
+    };
 
   const targets = new Set();
+  const binaries = new Set();
   const javascript = new Set();
   const rust = new Set();
   const add = (...names) => names.forEach((name) => targets.add(name));
@@ -59,27 +77,35 @@ export function selectImageTargets(paths, { all = false } = {}) {
     if (path.startsWith("tools/images/caddy/") || path === "tools/images/caddy.test.sh")
       add("platform");
     if (path === "tools/images/bbs-web.test.sh") add("bbs", "bbs-web");
+    const releaseRecipe = releaseRecipes.has(path);
+    if (releaseRecipe) add(...allTargets);
+    // Cargo.lock has no feature list. Always rebuild each crate whose own
+    // manifest or source changed, even if the resolved packages are identical.
+    const bothBinaries = path === "Cargo.toml" || authRust || releaseRecipe;
     if (
-      path === ".github/workflows/image-build.yml" ||
-      path === "tools/images/image-targets.mjs" ||
-      ["Dockerfile", ".dockerignore", "tools/images/docker-bake.hcl"].includes(path)
-    )
-      add(...allTargets);
+      bothBinaries ||
+      bbsRust ||
+      feishuRust ||
+      (path === "Cargo.lock" && lockChanges.includes("bbs"))
+    ) {
+      binaries.add("bbs");
+      add("bbs", "bbs-web");
+    }
     if (
-      rustWorkspace ||
-      authRust ||
-      (path.endsWith("/Cargo.toml") && (aiRust || bbsRust || feishuRust))
-    )
-      add("bbs", "bbs-web", "ai");
-    if (bbsRust || feishuRust) add("bbs", "bbs-web");
-    if (aiRust && !path.startsWith("services/ai/tests/")) add("ai");
+      bothBinaries ||
+      (aiRust && !path.startsWith("services/ai/tests/")) ||
+      (path === "Cargo.lock" && lockChanges.includes("ai"))
+    ) {
+      binaries.add("ai");
+      add("ai");
+    }
     if (isBuildInput(path, "services/ai", ["web/src", "web/public"])) add("ai");
     if (nodeBuildInputs.has(path) || path.startsWith("tsconfig")) add(...allTargets);
     if (isBuildInput(path, "services/feishu", ["src"])) add("auth");
     if (isBuildInput(path, "services/auth", ["src", "drizzle"])) add("auth");
     if (isBuildInput(path, "services/web", ["src", "public"])) add("platform");
-    if (isBuildInput(path, "apps/bbs", ["src", "drizzle", "web/src", "web/public"]))
-      add("bbs", "bbs-web");
+    if (path.startsWith("apps/bbs/drizzle/")) add("bbs");
+    if (isBuildInput(path, "apps/bbs", ["src", "web/src", "web/public"])) add("bbs", "bbs-web");
     if (isBuildInput(path, "packages/auth-middleware", ["src"])) add("auth", "bbs", "bbs-web");
     if (isBuildInput(path, "packages/oauth-client", ["src"])) add("bbs", "bbs-web");
     if (isBuildInput(path, "packages/ui", ["src"])) add("bbs", "bbs-web", "ai", "platform");
@@ -88,6 +114,7 @@ export function selectImageTargets(paths, { all = false } = {}) {
   const selected = allTargets.filter((target) => targets.has(target));
   return {
     targets: selected,
+    binaries: selected.filter((target) => binaries.has(target)),
     deploy: selected.length > 0,
     javascript: javascript.has(".") ? ["."] : [...javascript].sort(),
     rust: rustPackages.filter((name) => rust.has(name)),
@@ -119,5 +146,15 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     for await (const chunk of process.stdin) input += chunk;
   }
   const paths = input.split(input.includes("\0") ? "\0" : "\n");
-  process.stdout.write(`${JSON.stringify(selectImageTargets(paths, { all }))}\n`);
+  let lockChanges;
+  try {
+    lockChanges = JSON.parse(process.env.CARGO_LOCK_CHANGES ?? "null");
+  } catch {
+    // An unreadable comparison must never suppress a release build.
+  }
+  const known =
+    Array.isArray(lockChanges) && lockChanges.every((app) => ["bbs", "ai"].includes(app));
+  process.stdout.write(
+    `${JSON.stringify(selectImageTargets(paths, { all, lockChanges: known ? lockChanges : undefined }))}\n`,
+  );
 }

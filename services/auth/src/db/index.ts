@@ -97,7 +97,9 @@ export type ClientPatch = {
 export interface AuthQueries {
   readonly users: {
     byId(userId: string): Promise<UserRow | undefined>;
-    byIds(userIds: readonly string[]): Promise<readonly UserRow[]>;
+    byIds(
+      userIds: readonly string[],
+    ): Promise<readonly Pick<UserRow, "id" | "name" | "githubId" | "banned">[]>;
     byFeishu(tenantKey: string, openId: string): Promise<UserRow | undefined>;
     byGithubId(githubId: string): Promise<UserRow | undefined>;
     byLogin(githubLogin: string): Promise<UserRow | undefined>;
@@ -261,10 +263,15 @@ function queries(d: Drizzle): AuthQueries {
           ? []
           : (
               await d
-                .select(USER_COLUMNS)
+                .select({
+                  id: user.id,
+                  name: user.name,
+                  githubId: user.githubId,
+                  banned: user.banned,
+                })
                 .from(user)
                 .where(inArray(user.id, [...ids]))
-            ).map(toUserRow),
+            ).map((row) => ({ ...row, banned: row.banned === true })),
       byFeishu: (tenant, openId) =>
         oneUser(and(eq(user.feishuTenantKey, tenant), eq(user.feishuOpenId, openId))!),
       byGithubId: (githubId) => oneUser(eq(user.githubId, githubId)),

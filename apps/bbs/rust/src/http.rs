@@ -190,6 +190,13 @@ async fn api_auth(State(state): State<AppState>, mut request: Request, next: Nex
         return next.run(request).await;
     };
     let path = request.uri().path();
+    // The matching Cloudflare rule must also exclude credentials on cache hits.
+    // Keep browser and generic proxy caching disabled even for these public reads.
+    let public_catalog = request.method() == axum::http::Method::GET
+        && matches!(path, "/api/article-index" | "/api/resources" | "/api/rules")
+        && request.uri().query().is_none()
+        && !request.headers().contains_key(header::COOKIE)
+        && !request.headers().contains_key(header::AUTHORIZATION);
     let versioned = path.starts_with("/api/v1/");
     if versioned
         && let Some(caller) = token_caller(&state, request.headers(), &auth.api_resource).await
@@ -236,6 +243,15 @@ async fn api_auth(State(state): State<AppState>, mut request: Request, next: Nex
         );
     }
     let mut response = crate::session::with_cookies(next.run(request).await, outcome.cookies);
+    if public_catalog
+        && response.status() == StatusCode::OK
+        && !response.headers().contains_key(header::SET_COOKIE)
+    {
+        response.headers_mut().insert(
+            "cloudflare-cdn-cache-control",
+            header::HeaderValue::from_static("public, max-age=60, must-revalidate"),
+        );
+    }
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
@@ -384,9 +400,7 @@ async fn held(library: &Library, kind: bookmarks::Kind, target: &str) -> sqlx::R
             else {
                 return Ok(false);
             };
-            rules::answer(library.pool(), season, number)
-                .await?
-                .is_some()
+            rules::text(library.pool(), season, number).await?.is_some()
         }
     })
 }
@@ -624,6 +638,7 @@ impl IntoResponse for ApiError {
 fn error(status: StatusCode, code: &str, description: &str) -> Response {
     (
         status,
+        [(header::CACHE_CONTROL, "no-store")],
         Json(json!({ "error": code, "error_description": description })),
     )
         .into_response()
@@ -749,7 +764,14 @@ async fn image(
 }
 
 async fn article_index(State(state): State<AppState>) -> Result<Response, ApiError> {
-    Ok(Json(json!({ "items": state.library.article_index().await? })).into_response())
+    #[derive(serde::Serialize)]
+    struct Index {
+        items: Vec<crate::library::IndexEntry>,
+    }
+    Ok(Json(Index {
+        items: state.library.article_index().await?,
+    })
+    .into_response())
 }
 
 async fn feed(
@@ -871,9 +893,19 @@ async fn article(
         .article(&article_ref(&state.library, path).await?)
         .await?
         .ok_or(ApiError::Missing)?;
-    if let Some(pool) = &state.refresh_pool
-        && let Err(e)=sqlx::query("UPDATE articles SET refresh_requested_at = now(), updated_at = now() WHERE id = $1 AND status = 'fetched' AND refresh_requested_at IS NULL AND coalesce(fetched_at, '-infinity'::timestamptz) < now() - interval '24 hours'").bind(&article.id).execute(pool).await {
-            tracing::warn!(error=%e,"article refresh request failed");
+    if article.refresh_due
+        && let Some(pool) = &state.refresh_pool
+        // A crawler or another reader may have won the race after our SELECT.
+        && let Err(e) = sqlx::query(
+            "UPDATE articles SET refresh_requested_at = now(), updated_at = now()
+             WHERE id = $1 AND status = 'fetched' AND refresh_requested_at IS NULL
+               AND coalesce(fetched_at, '-infinity'::timestamptz) < now() - interval '24 hours'",
+        )
+        .bind(&article.id)
+        .execute(pool)
+        .await
+    {
+        tracing::warn!(error=%e,"article refresh request failed");
     }
     Ok(Json(article).into_response())
 }
