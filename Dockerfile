@@ -1,32 +1,57 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.19
 # Application images: --target auth | bbs | bbs-web | ai | platform.
 # The shared Node stage installs the workspace once; runtime images get only
 # `pnpm deploy --prod` output (auth, bbs), a Rust binary with static assets (bbs-web, ai)
 # or static assets and routes (platform).
 
-# Cargo reads all workspace manifests. Each binary has its own stage, and the two BBS
-# images share one build. Lock the caches when Bake selects both binaries together.
+# Local builds compile from source. Publication supplies named BuildKit contexts
+# with exactly the same executable path, even on a runner with an empty cache.
+ARG BBS_SOURCE=bbs-binary
+ARG AI_SOURCE=ai-binary
+
+# Keep dependency artifacts in ordinary layers. GitHub's BuildKit cache exports
+# layers, but leaves cache mounts on the ephemeral runner. Separate the two
+# dependency graphs so each keeps its own Cargo features and cache key.
 FROM rust:1.95-alpine AS rust-workspace
 RUN apk add --no-cache build-base cmake perl protobuf
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
-COPY apps/bbs/rust apps/bbs/rust
-COPY packages/auth-rust packages/auth-rust
-COPY packages/feishu-rust packages/feishu-rust
-COPY services/ai/Cargo.toml services/ai/Cargo.toml
+COPY apps/bbs/rust/Cargo.toml apps/bbs/rust/
+COPY services/ai/Cargo.toml services/ai/
+COPY packages/auth-rust/Cargo.toml packages/auth-rust/
+COPY packages/feishu-rust/Cargo.toml packages/feishu-rust/
+# These empty library targets let Cargo resolve the workspace without linking
+# a placeholder executable. Remove every compiled placeholder before copying
+# real sources, even when the checkout has older timestamps than this layer.
+RUN for crate in apps/bbs/rust services/ai packages/auth-rust packages/feishu-rust; do \
+      mkdir -p "$crate/src" && touch "$crate/src/lib.rs" || exit 1; \
+    done
+
+FROM rust-workspace AS bbs-build-rust
+RUN cargo build --release --locked --lib -p herkules-bbs \
+ && cargo clean --release -p herkules-bbs -p herkules-auth -p herkules-feishu
+COPY packages/auth-rust/src packages/auth-rust/src
+COPY packages/feishu-rust/src packages/feishu-rust/src
+COPY apps/bbs/rust/src apps/bbs/rust/src
+RUN cargo build --release --locked -p herkules-bbs
+
+FROM rust-workspace AS ai-build-rust
+RUN cargo build --release --locked --lib -p herkules-ai \
+ && cargo clean --release -p herkules-ai -p herkules-auth \
+ && rm services/ai/src/lib.rs
+COPY packages/auth-rust/src packages/auth-rust/src
 COPY services/ai/src services/ai/src
 COPY services/ai/migrations services/ai/migrations
-FROM rust-workspace AS bbs-binary
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/build/target,sharing=locked \
-    cargo build --release -p herkules-bbs --locked \
- && cp target/release/herkules-bbs /herkules-bbs
+RUN cargo build --release --locked -p herkules-ai
 
-FROM rust-workspace AS ai-binary
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/build/target,sharing=locked \
-    cargo build --release -p herkules-ai --locked \
- && cp target/release/herkules-ai /herkules-ai
+FROM scratch AS bbs-binary
+COPY --from=bbs-build-rust /build/target/release/herkules-bbs /usr/local/bin/
+
+FROM scratch AS ai-binary
+COPY --from=ai-build-rust /build/target/release/herkules-ai /usr/local/bin/
+
+FROM ${BBS_SOURCE} AS bbs-executable
+FROM ${AI_SOURCE} AS ai-executable
 
 FROM node:24-alpine AS base
 RUN npm install -g pnpm@11.24.0
@@ -39,7 +64,10 @@ FROM base AS workspace
 # has to live in the layer for the offline install below to find it.
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm fetch --ignore-scripts
-COPY . .
+# Keep the JS install, bundle and package layers warm on Rust-only changes.
+COPY --exclude=Cargo.toml --exclude=Cargo.lock --exclude=apps/bbs/rust \
+     --exclude=packages/auth-rust --exclude=packages/feishu-rust \
+     --exclude=services/ai/Cargo.toml --exclude=services/ai/src --exclude=services/ai/migrations . .
 # --ignore-scripts: the root `prepare` (vp config) wires git hooks; nothing to build natively.
 RUN pnpm install --offline --frozen-lockfile --ignore-scripts
 
@@ -88,7 +116,7 @@ CMD ["node", "dist/main.mjs"]
 FROM runtime AS bbs
 ENV PORT=3003 MIGRATIONS_DIR=/app/drizzle WEB_DIR=/app/dist/client BBS_RUST_NATIVE=true
 COPY --from=bbs-package --chown=node:node /out/bbs /app
-COPY --from=bbs-binary /herkules-bbs /usr/local/bin/herkules-bbs
+COPY --chmod=0755 --from=bbs-executable /usr/local/bin/herkules-bbs /usr/local/bin/
 USER root
 RUN apk add --no-cache ca-certificates
 USER node
@@ -106,7 +134,7 @@ RUN apk add --no-cache ca-certificates font-noto-cjk && addgroup -g 1000 bbs && 
 WORKDIR /app
 # The worker fills IMAGE_DIR and the web process reads it: mount one volume into both.
 ENV WEB_DIR=/app/dist/client BBS_RUST_LISTEN=0.0.0.0:3003 IMAGE_DIR=/data/images
-COPY --from=bbs-binary /herkules-bbs /usr/local/bin/herkules-bbs
+COPY --chmod=0755 --from=bbs-executable /usr/local/bin/herkules-bbs /usr/local/bin/
 COPY --from=bbs-build --chown=bbs:bbs /app/apps/bbs/dist/client /app/dist/client
 USER bbs
 EXPOSE 3003
@@ -120,7 +148,7 @@ FROM alpine:3.23 AS ai
 RUN apk add --no-cache ca-certificates && addgroup -g 1000 ai && adduser -D -u 1000 -G ai ai
 WORKDIR /app
 ENV WEB_DIR=/app/dist/client AI_LISTEN=0.0.0.0:4010
-COPY --from=ai-binary /herkules-ai /usr/local/bin/herkules-ai
+COPY --chmod=0755 --from=ai-executable /usr/local/bin/herkules-ai /usr/local/bin/
 COPY --from=ai-build --chown=ai:ai /app/services/ai/dist/client /app/dist/client
 USER ai
 EXPOSE 4010

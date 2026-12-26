@@ -488,8 +488,7 @@ if v["compact"]==false{out["kb"]=a["kb"].clone()}out}).collect::<Vec<_>>()});
                     return Ok(failure(format!("No document {id}")));
                 };
                 let path = format!("/wiki/20204847/{id}");
-                let base = format!("https://bbs.robomaster.com{path}");
-                let body = crate::crawl::content::extract("html", &page.html, &base).body_text;
+                let body = crate::crawl::content::html_body_text(&page.html);
                 let content = slice(
                     &body,
                     v["offset"].as_u64().unwrap() as usize,

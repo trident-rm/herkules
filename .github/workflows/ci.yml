@@ -26,6 +26,7 @@ jobs:
       targets: ${{ steps.select.outputs.targets }}
       javascript: ${{ steps.select.outputs.javascript }}
       rust: ${{ steps.select.outputs.rust }}
+      binaries: ${{ steps.select.outputs.binaries }}
       previous-images: ${{ steps.select.outputs.previous-images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +38,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          set -o pipefail
           base=$PR_BASE
           previous='{}'
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
@@ -68,19 +70,26 @@ jobs:
 
           if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "base=$base" >> "$GITHUB_OUTPUT"
+            if ! git diff --quiet "$base" "$GITHUB_SHA" -- Cargo.lock; then
+              # A missing baseline, parser failure or unsupported format rebuilds both.
+              changes=$(git show "$base:Cargo.lock" | python3 tools/images/cargo_inputs.py) || changes=null
+              export CARGO_LOCK_CHANGES="$changes"
+            fi
             selection=$(git diff --no-renames --name-only -z "$base" "$GITHUB_SHA" | node tools/images/image-targets.mjs)
           else
             base=''
             selection=$(node tools/images/image-targets.mjs --all)
           fi
           if [[ -z "$base" ]] || ! git diff --quiet "$base" "$GITHUB_SHA" -- \
-            .github/workflows/ci.yml tools/images/image-targets.mjs tools/images/image-targets.test.mjs; then
+            .github/workflows/ci.yml .github/workflows/image-build.yml tools/images; then
             node --test tools/images/*.test.mjs
+            python3 -B tools/images/cargo_inputs_test.py
           fi
           {
             echo "targets=$(jq -c '.targets' <<< "$selection")"
             echo "javascript=$(jq -c '.javascript' <<< "$selection")"
             echo "rust=$(jq -r '.rust | join(" ")' <<< "$selection")"
+            echo "binaries=$(jq -c '.binaries' <<< "$selection")"
             echo "previous-images=$previous"
           } >> "$GITHUB_OUTPUT"
       - name: Install checksum-pinned Gitleaks
@@ -100,12 +109,46 @@ jobs:
           fi
           "$RUNNER_TEMP/gitleaks" git --redact --log-opts="--diff-merges=first-parent $revisions"
 
+  # Only main may populate release caches. These jobs cannot publish packages.
+  # Pass the executable directly to Bake so it never has to compile again.
+  compile:
+    needs: changes
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.changes.outputs.binaries != '[]'
+    runs-on: ${{ vars.RELEASE_COMPILE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        binary: ${{ fromJSON(needs.changes.outputs.binaries) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          target: ${{ matrix.binary }}-binary
+          platforms: linux/amd64
+          outputs: type=local,dest=${{ runner.temp }}/binary
+          cache-from: type=gha,scope=rust-${{ matrix.binary }}
+          cache-to: type=gha,scope=rust-${{ matrix.binary }},mode=max
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: binary-${{ matrix.binary }}
+          path: ${{ runner.temp }}/binary/usr/local/bin/herkules-${{ matrix.binary }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   images:
-    needs: [changes, ready, rust]
+    needs: [changes, ready, rust, compile]
     if: >-
       !cancelled() && needs.changes.result == 'success' &&
       (needs.ready.result == 'success' || needs.ready.result == 'skipped') &&
       (needs.rust.result == 'success' || needs.rust.result == 'skipped') &&
+      (needs.compile.result == 'success' || needs.compile.result == 'skipped') &&
       needs.changes.outputs.targets != '[]' && github.ref == 'refs/heads/main' &&
       github.event_name != 'pull_request' && !inputs.parity
     permissions:
@@ -115,6 +158,7 @@ jobs:
     uses: ./.github/workflows/image-build.yml
     with:
       targets: ${{ needs.changes.outputs.targets }}
+      binaries: ${{ needs.changes.outputs.binaries }}
       previous-images: ${{ needs.changes.outputs.previous-images }}
 
   ready:
@@ -195,18 +239,34 @@ jobs:
               pnpm exec vp check "${paths[@]}"
             fi
           fi
+          # The component hooks and other tests use isolated databases.
+          # Wait for both groups and propagate either failure.
+          jobs=()
           if (( ${#hooks[@]} )); then
-            prek run --all-files --hook-stage manual --verbose "${hooks[@]}"
+            prek run --all-files --hook-stage manual --verbose "${hooks[@]}" &
+            jobs+=("$!")
           fi
           if (( ${#tests[@]} )); then
-            pnpm exec vp run "${tests[@]}" test
+            pnpm exec vp run "${tests[@]}" test &
+            jobs+=("$!")
           fi
+          rc=0
+          for pid in "${jobs[@]}"; do wait "$pid" || rc=$?; done
+          exit "$rc"
 
   rust:
     needs: changes
     if: needs.changes.outputs.rust != '' && !inputs.parity
+    name: ${{ matrix.task == 'test' && 'rust' || 'rust-lint' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [lint, test]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,28 +277,20 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: j178/prek-action@7b101f8338a08d2bd6fdb3625e4e7692428763a3 # v3.1.1
-        if: needs.changes.outputs.rust == 'herkules-ai' || needs.changes.outputs.rust == 'herkules-bbs'
-        with:
-          install-only: true
-          cache: false
-          prek-version: "0.5.11"
-      - name: Format, lint and test affected packages
+          key: ${{ matrix.task }}
+      - name: Check selected Rust packages
         env:
           PACKAGES: ${{ needs.changes.outputs.rust }}
+          TASK: ${{ matrix.task }}
         run: |
-          case "$PACKAGES" in
-            herkules-ai) prek run --all-files --hook-stage manual --verbose services/ai:rust ;;
-            herkules-bbs) prek run --all-files --hook-stage manual --verbose apps/bbs:rust ;;
-            *)
-              # Check shared changes in one Cargo graph to reuse dependency builds.
-              args=()
-              for package in $PACKAGES; do args+=(-p "$package"); done
-              cargo fmt "${args[@]}" --check
-              cargo clippy --all-targets --locked "${args[@]}" -- -D warnings
-              cargo test --locked "${args[@]}"
-              ;;
-          esac
+          args=()
+          for package in $PACKAGES; do args+=(-p "$package"); done
+          if [[ "$TASK" == lint ]]; then
+            cargo fmt "${args[@]}" --check
+            cargo clippy --all-targets --locked "${args[@]}" -- -D warnings
+          else
+            cargo test --locked "${args[@]}"
+          fi
 
   bbs-rust:
     if: github.event_name == 'workflow_dispatch' && inputs.parity

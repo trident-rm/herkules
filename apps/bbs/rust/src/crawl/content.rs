@@ -308,10 +308,19 @@ fn walk(node: NodeRef<'_, Node>, w: &mut Blocks) {
         }
     }
 }
-fn html_extract(raw: &str, base: &str, out: &mut Extracted) -> String {
-    let doc = Html::parse_fragment(raw);
+fn body_text(doc: &Html) -> String {
     let mut w = Blocks::default();
     walk(doc.tree.root(), &mut w);
+    w.finish()
+}
+
+/// MCP returns attachments separately and needs no link or image inventory.
+pub(crate) fn html_body_text(raw: &str) -> String {
+    body_text(&Html::parse_fragment(raw))
+}
+
+fn html_extract(raw: &str, base: &str, out: &mut Extracted) -> String {
+    let doc = Html::parse_fragment(raw);
     for a in doc.select(&Selector::parse("a[href]").unwrap()) {
         out.add_link(
             base,
@@ -335,7 +344,7 @@ fn html_extract(raw: &str, base: &str, out: &mut Extracted) -> String {
                 .map(str::to_owned),
         );
     }
-    w.finish()
+    body_text(&doc)
 }
 pub fn extract(format: &str, raw: &str, base: &str) -> Extracted {
     let mut out = Extracted::default();
@@ -541,8 +550,19 @@ pub fn render_html(format: &str, raw: &str, base: &str, title: &str, links: &[Li
     html
 }
 #[cfg(test)]
-mod security_tests {
+mod tests {
     use super::*;
+    #[test]
+    fn document_text_matches_crawler_extraction() {
+        let html = r#"<p>中文 😀 <a href="/link">caption</a>
+            <span data-w-e-type="reference" data-link="bbs://reference.com/42/title">ref</span>
+            <img src="/cover.png" alt="cover"></p><pre>one
+  two</pre><p>unfinished <b>tag"#;
+        let full = extract("html", html, "https://bbs.robomaster.com/wiki/123");
+        assert!(full.body_text.contains("中文 😀"));
+        assert_eq!(html_body_text(html), full.body_text);
+    }
+
     #[test]
     fn sanitizer_rejects_active_content() {
         let raw = r#"<script>alert(1)</script><svg onload="alert(2)"></svg><p onclick="alert(3)"><a href="jav&#x61;script:alert(4)">bad</a><img src="data:text/html,x" onerror="alert(5)"><iframe src="javascript:alert(6)"></iframe></p>"#;
