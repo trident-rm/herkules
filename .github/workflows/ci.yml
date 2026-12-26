@@ -134,7 +134,7 @@ jobs:
           outputs: type=local,dest=${{ runner.temp }}/binary
           cache-from: type=gha,scope=rust-${{ matrix.binary }}
           cache-to: type=gha,scope=rust-${{ matrix.binary }},mode=max
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: binary-${{ matrix.binary }}
           path: ${{ runner.temp }}/binary/usr/local/bin/herkules-${{ matrix.binary }}
@@ -170,7 +170,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
       - name: Install the locked package manager
@@ -178,7 +178,7 @@ jobs:
         run: |
           npm install --global "pnpm@$(node -p 'require("./package.json").devEngines.packageManager.version')"
           echo "store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm.outputs.store }}
           key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}
@@ -198,7 +198,7 @@ jobs:
           affected=$(jq -c --arg root "$PWD" \
             '[.[] | select(.path != $root) | {name, path: (.path | ltrimstr($root + "/"))}]' <<< "$affected")
           echo "affected=$affected" >> "$GITHUB_OUTPUT"
-      - uses: j178/prek-action@7b101f8338a08d2bd6fdb3625e4e7692428763a3 # v3.1.1
+      - uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
         if: contains(steps.workspaces.outputs.affected, '"@herkules/ai"') || contains(steps.workspaces.outputs.affected, '"@herkules/bbs"')
         with:
           install-only: true
@@ -311,7 +311,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
       - name: Install the locked workspace toolchain
