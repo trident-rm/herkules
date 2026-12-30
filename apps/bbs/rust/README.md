@@ -206,7 +206,7 @@ hashes, search documents and unchanged-content timestamps. A failed backfill pag
 retains its cursor and no longer discards successful page-one discovery. Listings
 can fill a missing introduction without changing position or pinning.
 
-The daemon also runs the [daily rules and resources mirror](../README.md#rules-and-resources-mirror).
+The daemon also runs the [hourly rules and resources mirror](../README.md#rules-and-resources-mirror).
 `work --resources-once` runs just that mirror using the same database and worker lock.
 It also runs the [rules Q&A mirror](../README.md#rules-qa-mirror); `work --rules-once` runs that one alone.
 

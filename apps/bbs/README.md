@@ -191,7 +191,7 @@ page bodies from Postgres and links to RoboMaster's original files and pages. It
 tree in `resource_catalog` and page bodies in `resource_pages`.
 [RoboMaster Rules/Resources Hub](https://bbs.robomaster.com/wiki/20204847)
 
-The Rust `work` daemon checks the wiki on startup if a sync is due and again 24 hours after each
+The Rust `work` daemon checks the wiki on startup if a sync is due and again an hour after each
 successful sync. It reads the navigation tree and requests `updateAt` for its posts in batches.
 It fetches bodies only for new posts and changed timestamps. Body requests run sequentially,
 at least five seconds apart, under the same source guard and background budget as the forum
