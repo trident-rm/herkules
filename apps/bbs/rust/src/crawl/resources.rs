@@ -1,4 +1,4 @@
-//! Daily sync of the three public RoboMaster resources branches.
+//! Hourly sync of the three public RoboMaster resources branches.
 use std::{
     collections::{HashMap, HashSet},
     time::Duration,
@@ -21,7 +21,7 @@ use super::{
 const HUB_ID: i64 = 20204847;
 const BRANCH_IDS: [i64; 3] = [20216309, 20216757, 20216797];
 const REVISIONS_PER_REQUEST: usize = 127;
-const CHECK_INTERVAL: TimeDelta = TimeDelta::days(1);
+const CHECK_INTERVAL: TimeDelta = TimeDelta::hours(1);
 const RETRY_INTERVAL: Duration = Duration::from_secs(3600);
 const PAGE_SPACING: Duration = Duration::from_secs(5);
 const NOTICE_LINKS: usize = 6;
